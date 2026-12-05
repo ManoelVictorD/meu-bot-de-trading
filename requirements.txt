@@ -1,17 +1,26 @@
 # Conexão com Corretoras e APIs
 ccxt==4.5.40
 requests==2.32.3
-aiohttp==3.13.3
-urllib3==2.4.0
+aiohttp==3.14.5
+urllib3==2.8.0
 python-telegram-bot==20.6
 
 # Inteligência Artificial e Modelos (LSTM/H5)
+# keras fica em 3.11.3 (companheiro do tensorflow 2.20.0): subir o keras
+# exige subir o tensorflow para 2.22.0 — decisão pendente do usuário (o
+# bump do tensorflow precisa de testes antes). Os 7 CVEs HIGH do keras
+# 3.11.3 (desserialização/path traversal no carregamento de modelos)
+# estão no .trivyignore com justificativa: o bot só carrega modelos do
+# registro local (treino próprio, compile=False) — ver .trivyignore.
 tensorflow==2.20.0
 keras==3.11.3
 h5py==3.14.0
 numpy==2.2.5
 scikit-learn==1.7.2
 joblib==1.5.2
+# MLOps: tracking de experimentos e registro do modelo LSTM (ver
+# model_registry.py). O .h5 NÃO é mais versionado no Git.
+mlflow==3.18.0
 
 # Processamento de Dados e Indicadores
 pandas==2.3.2
@@ -20,7 +29,9 @@ python-dotenv==1.0.1
 pytz==2025.2
 
 # Auxiliares de Performance e Sistema
-certifi==2025.4.26
-cryptography==46.0.5
+certifi==2026.11.20
+# cryptography fica na série 50.x (não 51.x): o mlflow 3.18.0 exige
+# cryptography<51. A 50.0.2 corrige os 3 CVEs HIGH da 46.0.5.
+cryptography==50.0.2
 typing_extensions==4.13.2
 packaging==25.0

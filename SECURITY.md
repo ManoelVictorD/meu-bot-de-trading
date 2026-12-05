@@ -71,17 +71,23 @@ qualquer detalhe.
   da Binance nem ao servidor onde o bot roda, mas deve ser tratado
   como segredo da mesma forma.
 
-### Arquivo do modelo (`lstm_model_advanced.h5`)
+### Modelo registrado (MLflow)
 
-- O modelo é um artefato binário versionado no Git (657 KB — ver a
-  decisão registrada em `docs/architecture.md`, §4.4). Ele **não contém
-  credenciais** por construção, mas é um artefato de execução: um `.h5`
-  substituído maliciosamente poderia alterar o comportamento do bot.
-- Trate o `.h5` como código: só aceite mudanças nele via PR revisado,
-  e valide um modelo retreinado em DRY_RUN antes de operar com ele.
-- `model.load_model()` valida a arquitetura (entrada `(90, 3)`, saída
-  `1`) na abertura e rejeita arquivos incompatíveis — mas isso não é
-  verificação de autenticidade: não execute `.h5` de origem desconhecida.
+- O modelo LSTM **não** é mais versionado no Git: o `.h5` antigo foi
+  removido do repositório (2026-12-05, P1) e o modelo vive no registro
+  local do MLflow (`lstm-btc-usdt`, alias `champion`, em `./mlruns`).
+  O blob do `.h5` continua no histórico do Git — ele **não contém
+  credenciais** por construção, mas é um artefato de execução.
+- Trate o modelo como código: só aceite um novo treino após validação
+  em DRY_RUN, e compare a avaliação registrada (`val_loss`, `val_mae`,
+  `val_rmse`) com a versão anterior antes de confiar no novo `champion`.
+- `model_registry.load_model()` valida a arquitetura (entrada
+  `(90, 3)`, saída `1`) na abertura e rejeita modelos incompatíveis —
+  mas isso não é verificação de autenticidade: não carregue modelo de
+  origem desconhecida, nem aponte `MODEL_URI` para um registro que você
+  não controla.
+- Ver o modelo de ameaça (`docs/threat-model.md`, kill chain KC-2:
+  modelo envenenado) e o runbook (`docs/runbook-chaves.md`).
 
 ### Logs
 
@@ -97,8 +103,11 @@ qualquer detalhe.
   Dependabot (`.github/dependabot.yml`, semanal). Vulnerabilidades
   conhecidas em dependências são tratadas como vulnerabilidades do
   projeto — reporte pelo mesmo canal acima.
-- O CI roda Bandit, Semgrep, CodeQL e Gitleaks a cada push/PR
-  (`.github/workflows/ci.yml`).
+- O CI roda Bandit, Semgrep, CodeQL, Gitleaks e Trivy (imagem Docker)
+  a cada push/PR (`.github/workflows/ci.yml`).
+- Modelo de ameaça e runbook operacional: `docs/threat-model.md` e
+  `docs/runbook-chaves.md` (criação sem saque, whitelist de IP,
+  rotação a cada 90 dias, kill-switch, resposta a incidente).
 
 ## O que NÃO é considerado vulnerabilidade
 

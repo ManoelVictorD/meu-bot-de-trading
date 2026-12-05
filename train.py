@@ -1,7 +1,24 @@
-"""Retreina o modelo LSTM e regera o arquivo ``lstm_model_advanced.h5``.
+"""Retreina o modelo LSTM e o publica no registro do MLflow.
 
 Uso:
-    python train.py [--epochs 50] [--limit 1500] [--output lstm_model_advanced.h5]
+    python train.py [--epochs 50] [--limit 1500] [--output modelo.keras]
+
+O que este script faz (fluxo MLflow, custo zero — tracking local em
+SQLite (``mlflow.db``), artefatos em ``./mlruns``, nenhum servidor):
+1. Busca candles, monta o dataset e treina a LSTM (mesma arquitetura e
+   mesmas features da inferência — ver docstring de
+   ``prepare_window_scaled_dataset``).
+2. Avalia no conjunto de validação (20% finais, cronológico): registra
+   ``val_loss`` (melhor época), ``val_mae`` e ``val_rmse`` — em unidades
+   escaladas (0–1), pois cada janela tem seu próprio scaler; servem para
+   comparar treinos entre si, não como erro em dólares.
+3. Registra params, métricas e o modelo no experimento ``lstm-btc-usdt``
+   e publica a versão no registro como ``lstm-btc-usdt``, apontando o
+   alias ``champion`` para ela. O bot carrega o campeão com
+   ``models:/lstm-btc-usdt@champion`` (ver ``model_registry``).
+4. Opcional: ``--output`` exporta também uma cópia local do modelo
+   (formato Keras nativo ``.keras``) — só para backup/inspeção; o arquivo
+   NÃO deve ser commitado (``*.keras`` está no ``.gitignore``).
 
 Como o treinamento espelha a inferência:
 - Features idênticas, na mesma ordem: [close, atr, ema_20].
@@ -14,12 +31,12 @@ Como o treinamento espelha a inferência:
   uma divergência silenciosa.
 - Divisão treino/validação cronológica (sem embaralhar): os 20% finais são
   a validação. Embaralhar séries temporais vazaria informação do futuro.
-- EarlyStopping restaura os melhores pesos; o modelo salvo é o de menor
-  perda de validação.
+- EarlyStopping restaura os melhores pesos; o modelo registrado é o de
+  menor perda de validação.
 
-Atenção: rodar este script SOBRESCREVE o .h5 atual. Faça backup do modelo
-em uso antes de retreinar, e valide o novo modelo em DRY_RUN antes de
-operar com ele.
+Atenção: retreinar e registrar SUBSTITUI o ``champion`` — o bot passa a
+carregar o novo modelo na próxima inicialização. Valide o novo modelo em
+DRY_RUN antes de operar com ele.
 """
 
 from __future__ import annotations
@@ -28,12 +45,20 @@ import argparse
 import logging
 import os
 
+import mlflow
 import numpy as np
 from sklearn.preprocessing import MinMaxScaler
 from tensorflow import keras
 
 from data_handler import build_training_dataset, fetch_historical_data
 from model import DEFAULT_INPUT_SHAPE, build_lstm_model
+from model_registry import (
+    DEFAULT_CHAMPION_ALIAS,
+    get_experiment_name,
+    get_model_name,
+    register_trained_model,
+)
+from time_utils import format_utc_iso, now_ms
 from utils import get_env_int, get_env_str, setup_logging
 
 logger = logging.getLogger("trading_bot.train")
@@ -61,6 +86,21 @@ def prepare_window_scaled_dataset(df, lookback: int):
     return np.asarray(x_list), np.asarray(y_list)
 
 
+def evaluate_model(model, x_val, y_val) -> dict[str, float]:
+    """Avalia o modelo no conjunto de validação (unidades escaladas 0–1).
+
+    Retorna val_mae e val_rmse do conjunto de validação. O val_loss (MSE)
+    já vem do histórico do treino; aqui ele é recalculado junto para o
+    registro ficar autocontido.
+    """
+    predictions = model.predict(x_val, verbose=0).reshape(-1)
+    errors = predictions - y_val
+    return {
+        "val_mae": float(np.mean(np.abs(errors))),
+        "val_rmse": float(np.sqrt(np.mean(errors**2))),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Retreina o modelo LSTM do bot.")
     parser.add_argument("--epochs", type=int, default=50)
@@ -68,8 +108,10 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=1500, help="Candles para treino.")
     parser.add_argument(
         "--output",
-        default=os.getenv("MODEL_FILE", "lstm_model_advanced.h5"),
-        help="Arquivo .h5 de saída.",
+        default=None,
+        help="Exportação local opcional do modelo treinado (formato .keras). "
+        "O modelo registrado no MLflow é a fonte oficial; este arquivo é "
+        "só backup/inspeção e NÃO deve ser commitado.",
     )
     args = parser.parse_args()
 
@@ -77,12 +119,6 @@ def main() -> None:
     lookback = get_env_int("FEATURE_LOOKBACK", 90)
     symbol = get_env_str("SYMBOL", "BTC/USDT")
     timeframe = get_env_str("TIMEFRAME", "15m")
-
-    if os.path.exists(args.output):
-        logger.warning(
-            "O arquivo %s existe e será SOBRESCRITO. Faça backup antes de continuar.",
-            args.output,
-        )
 
     logger.info("Buscando %d candles de %s (%s)...", args.limit, symbol, timeframe)
     df = fetch_historical_data(symbol, timeframe, lookback, 20, 20, limit=args.limit)
@@ -99,30 +135,63 @@ def main() -> None:
     model = build_lstm_model(input_shape=DEFAULT_INPUT_SHAPE, output_shape=1)
     model.summary(print_fn=logger.info)
 
-    callbacks = [
-        keras.callbacks.EarlyStopping(
-            monitor="val_loss", patience=10, restore_best_weights=True
-        ),
-        keras.callbacks.ModelCheckpoint(
-            args.output, monitor="val_loss", save_best_only=True
-        ),
-    ]
-    history = model.fit(
-        x_train,
-        y_train,
-        validation_data=(x_val, y_val),
-        epochs=args.epochs,
-        batch_size=args.batch_size,
-        callbacks=callbacks,
-        verbose=1,
+    mlflow.set_experiment(get_experiment_name())
+    run_name = (
+        f"train-{symbol.replace('/', '')}-{timeframe}-"
+        f"{format_utc_iso(now_ms()).replace(':', '').replace('-', '')}"
     )
+    with mlflow.start_run(run_name=run_name) as run:
+        callbacks = [
+            keras.callbacks.EarlyStopping(
+                monitor="val_loss", patience=10, restore_best_weights=True
+            )
+        ]
+        history = model.fit(
+            x_train,
+            y_train,
+            validation_data=(x_val, y_val),
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            callbacks=callbacks,
+            verbose=1,
+        )
 
-    best_val_loss = min(history.history["val_loss"])
-    logger.info("Treino concluído. Melhor val_loss: %.6f", best_val_loss)
-    logger.info("Modelo salvo em %s", args.output)
-    logger.info(
-        "Valide o novo modelo em DRY_RUN antes de operar com dinheiro real."
-    )
+        best_val_loss = min(history.history["val_loss"])
+        metrics = {"val_loss": float(best_val_loss)}
+        metrics.update(evaluate_model(model, x_val, y_val))
+        logger.info(
+            "Treino concluído. Melhor val_loss: %.6f | val_mae: %.6f | "
+            "val_rmse: %.6f (unidades escaladas).",
+            metrics["val_loss"],
+            metrics["val_mae"],
+            metrics["val_rmse"],
+        )
+
+        params = {
+            "epochs": args.epochs,
+            "batch_size": args.batch_size,
+            "limit": args.limit,
+            "lookback": lookback,
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "features": "close,atr,ema_20",
+            "architecture": "lstm64(return_sequences)-lstm64-dense32-dense1",
+            "validation": "cronologica-80/20-sem-embaralhar",
+        }
+        version = register_trained_model(model, run.info.run_id, params, metrics)
+        logger.info(
+            "Modelo %s versão %s registrado (alias '%s'). "
+            "O bot carregará esta versão como champion na próxima "
+            "inicialização.",
+            get_model_name(),
+            version,
+            DEFAULT_CHAMPION_ALIAS,
+        )
+
+    if args.output:
+        model.save(args.output)
+        logger.info("Cópia local exportada em %s (não commitar).", args.output)
+    logger.info("Valide o novo modelo em DRY_RUN antes de operar com dinheiro real.")
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ O sistema é modular: dados, estratégia, modelo, exchange e notificações vive
 
 ## 🧠 Arquitetura do Modelo (Deep Learning)
 
-Rede LSTM verificada diretamente no arquivo `lstm_model_advanced.h5`:
+Rede LSTM registrada no MLflow (`lstm-btc-usdt`, alias `champion`):
 
 | Camada | Detalhe |
 |---|---|
@@ -33,7 +33,14 @@ Rede LSTM verificada diretamente no arquivo `lstm_model_advanced.h5`:
 | Densa | 32 neurônios |
 | Saída | 1 valor — preço previsto do próximo candle |
 
-A arquitetura em `model.py` é idêntica à do modelo salvo. Para retreinar, use `train.py` (gera um novo `.h5` com a mesma arquitetura).
+A arquitetura em `model.py` é idêntica à do modelo registrado. O modelo
+**não** é versionado no Git: `train.py` treina, avalia (`val_loss`,
+`val_mae`, `val_rmse`) e publica a versão no registro local do MLflow
+(SQLite `mlflow.db` + artefatos em `./mlruns`, custo zero), e o bot carrega o campeão com
+`models:/lstm-btc-usdt@champion` (ver `model_registry.py`). Para rodar o
+bot após o clone, execute `python train.py` primeiro — sem modelo
+registrado, o bot falha rápido orientando a treinar. Quem tem um backup
+local do `.h5` antigo pode apontar `MODEL_FILE` para ele (legado).
 
 ## 🛠️ Stack Tecnológica
 
@@ -41,6 +48,8 @@ A arquitetura em `model.py` é idêntica à do modelo salvo. Para retreinar, use
 |---|---|
 | Linguagem | Python 3.12 |
 | Inteligência Artificial | TensorFlow, Keras (LSTM), Scikit-learn (MinMaxScaler), H5py, Joblib |
+| MLOps | MLflow (tracking de experimentos e registro do modelo) |
+| Fila e cache | SQLite (fila de ingestão + cache-aside de candles, sem dependências novas) |
 | Processamento de Dados | Pandas, NumPy, SciPy |
 | Exchange | CCXT, Binance |
 | APIs e Rede | Requests, Aiohttp, Urllib3, Certifi, Cryptography |
@@ -65,16 +74,29 @@ A arquitetura em `model.py` é idêntica à do modelo salvo. Para retreinar, use
 ├── data_handler.py       # Busca de candles, indicadores e preparação da entrada
 ├── exchange_connector.py # Conexão Binance (CCXT), validação e execução de ordens
 ├── strategy.py           # Sinais, dimensionamento, stop loss e take profit
-├── model.py              # Arquitetura LSTM e carregamento do modelo treinado
+├── model.py              # Arquitetura LSTM e carregamento por arquivo (legado)
+├── model_registry.py     # Registro/carregamento do modelo via MLflow
+├── pipeline.py           # Fila de ingestão + cache-aside de candles (SQLite)
+├── time_utils.py         # Disciplina de tempo: UTC em milissegundos
 ├── telegram_notifier.py  # Alertas de operação via Telegram (opcional)
-├── train.py              # Retreina o modelo e regera o arquivo .h5
+├── train.py              # Retreina, avalia e registra o modelo no MLflow
 ├── utils.py              # Logging seguro, leitura de ambiente, retry
-├── lstm_model_advanced.h5# Modelo LSTM treinado (657 KB)
+├── Dockerfile            # Imagem multi-stage, non-root, base fixada por digest
+├── .dockerignore         # Nada de segredo/estado na imagem
 ├── requirements.txt      # Dependências com versões fixadas
 ├── .env.example          # Modelo de configuração (copie para .env)
-└── tests/                # Testes unitários (unittest)
+├── docs/
+│   ├── architecture.md   # Arquitetura (método em 4 passos)
+│   ├── threat-model.md   # Modelo de ameaça (STRIDE, kill chains)
+│   └── runbook-chaves.md # Runbook das chaves (rotação, kill-switch)
+├── CONTRIBUTING.md       # Como contribuir
+├── CHANGELOG.md          # Histórico de mudanças
+└── tests/                # Testes unitários (pytest)
     ├── test_strategy.py
-    └── test_utils.py
+    ├── test_utils.py
+    ├── test_time_utils.py
+    ├── test_pipeline.py
+    └── test_model_registry.py
 ```
 
 ## 🚀 Como Executar
@@ -95,13 +117,17 @@ cp .env.example .env
 
 Edite o `.env` com suas chaves da Binance (crie em **Binance → Perfil → API Management**, sem permissão de saque) e, opcionalmente, o token do bot do Telegram. **Nunca commite o `.env`.**
 
-| Variável | Padrão | Descrição |
-|---|---|---|
 | `BINANCE_API_KEY` / `BINANCE_API_SECRET` | — | Chaves da API Binance |
 | `BINANCE_TESTNET` | `true` | `true` = testnet (sandbox); `false` = mainnet |
 | `DRY_RUN` | `true` | `true` = simula ordens; `false` = envia ordens reais |
 | `SYMBOL` | `BTC/USDT` | Par negociado |
 | `TIMEFRAME` | `15m` | Intervalo dos candles |
+| `MODEL_URI` | — | URI do modelo (ex.: `models:/lstm-btc-usdt@champion`); vazio = campeão do registro local |
+| `MODEL_FILE` | — | Legado: caminho de um `.h5`/`.keras` local existente |
+| `MLFLOW_MODEL_NAME` | `lstm-btc-usdt` | Nome do modelo no registro do MLflow |
+| `MLFLOW_TRACKING_URI` | — | URI de tracking; vazio = SQLite local (`mlflow.db`) |
+| `PIPELINE_DB_PATH` | `pipeline.sqlite3` | SQLite da fila + cache de candles |
+| `CANDLE_CACHE_TTL_SECONDS` | `90` | TTL do cache-aside de candles, em segundos |
 | `TRADING_CAPITAL_BRL` | `100` | Capital em reais |
 | `RISK_PER_TRADE` | `0.01` | Risco por operação (1%) |
 | `STOP_LOSS_PCT` | `0.015` | Stop loss (1,5%) |
@@ -115,8 +141,15 @@ Edite o `.env` com suas chaves da Binance (crie em **Binance → Perfil → API 
 ### 3. Execução
 
 ```bash
+python train.py --epochs 50 --limit 1500   # primeira vez: treina e registra o modelo
 python bot_trading.py
 ```
+
+> **Primeira execução após o clone:** o modelo não vem no repositório
+> (vive no registro local do MLflow). Rode `python train.py` antes de
+> `python bot_trading.py` — sem modelo registrado, o bot falha rápido
+> orientando a treinar. O registro fica em `mlflow.db` (artefatos em
+> `./mlruns`) — local, nunca commitado.
 
 Os logs vão para o console e para `bot.log`. Para parar com segurança, use `Ctrl+C` — ordens pendentes são canceladas.
 
@@ -126,13 +159,31 @@ Os logs vão para o console e para `bot.log`. Para parar com segurança, use `Ct
 python train.py --epochs 50 --limit 1500
 ```
 
-Gera um novo `lstm_model_advanced.h5` com a mesma arquitetura. Faça backup do modelo atual antes e valide o novo modelo em `DRY_RUN`.
+Treina a LSTM, avalia no conjunto de validação (`val_loss`, `val_mae`,
+`val_rmse`) e publica a nova versão no registro do MLflow
+(`lstm-btc-usdt`, alias `champion`). O bot passa a carregar a nova
+versão na próxima inicialização. Valide o novo modelo em `DRY_RUN`
+antes de operar com ele. Opcional: `--output modelo.keras` exporta
+uma cópia local (nunca commitar). Ver `train.py` e `model_registry.py`.
 
 ### 5. Testes
 
 ```bash
-python -m unittest discover -s tests -v
+python -m pytest tests/ -q
 ```
+
+### 6. Docker
+
+```bash
+docker build -t meu-bot-de-trading .
+docker run --rm --env-file .env -v "$PWD/mlruns:/app/mlruns" -v "$PWD/mlflow.db:/app/mlflow.db" meu-bot-de-trading
+```
+
+A imagem é multi-stage (base fixada por tag e digest, usuário
+não-root) e não contém segredos nem o modelo — o `.env` entra por
+`--env-file` e o registro do MLflow por volume. Varredura local:
+`trivy image --severity HIGH,CRITICAL --ignore-unfixed meu-bot-de-trading`
+(o CI faz o build e a varredura a cada push).
 
 ## 🔒 Segurança
 
@@ -140,7 +191,10 @@ python -m unittest discover -s tests -v
 - Logs passam por um filtro que mascara valores de segredos antes de qualquer linha ser emitida.
 - Testnet e DRY_RUN são os padrões: dinheiro real exige opt-in explícito.
 - Ordens são validadas contra os limites mínimos do par (quantidade e valor mínimo) antes do envio.
-- O modelo `.h5` é carregado com `compile=False` e tem a arquitetura validada na abertura — divergências de shape falham rápido, com mensagem clara.
+- O modelo é carregado do registro do MLflow com a arquitetura validada na abertura — divergências de shape falham rápido, com mensagem clara. Modelos só vêm do treino local (registro em `mlflow.db`); o bot nunca baixa modelo de origem externa.
+- Modelo de ameaça (STRIDE + kill chains) em `docs/threat-model.md`; runbook das chaves — criação sem saque, whitelist de IP, rotação a cada 90 dias, kill-switch e resposta a incidente — em `docs/runbook-chaves.md`.
+- CI: Bandit, Semgrep, CodeQL, Gitleaks (histórico completo) e Trivy (imagem Docker) a cada push/PR.
+- Todo timestamp é UTC em milissegundos (ver `time_utils.py`) — sem datetime naive, sem horário local, sem confusão entre segundos e ms.
 
 ## ⚠️ Disclaimer
 

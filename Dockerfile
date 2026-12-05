@@ -1,0 +1,72 @@
+# meu-bot-de-trading — imagem do bot (multi-stage, sem root, base fixada)
+#
+# Build:
+#   docker build -t meu-bot-de-trading .
+# Execução (DRY_RUN + testnet são os padrões do código; o .env NÃO vai
+# para a imagem — monte-o em runtime):
+#   docker run --rm --env-file .env meu-bot-de-trading
+# Varredura de vulnerabilidades (ver .github/workflows/ci.yml, job trivy):
+#   trivy image --severity HIGH,CRITICAL --ignore-unfixed meu-bot-de-trading
+#
+# Notas de segurança:
+# - Base fixada por tag E digest (python:3.11.13-slim-bookworm): builds
+#   reproduzíveis; um digest diferente falha em vez de trocar a base
+#   silenciosamente.
+# - O bot roda como usuário não-root (`bot`, uid 10001).
+# - Nenhum segredo vai para a imagem: .env, mlruns/ e o SQLite do pipeline
+#   estão no .dockerignore; as chaves entram por --env-file em runtime.
+# - A imagem é grande (~2 GB, por causa do TensorFlow) — é o custo da
+#   inferência local da LSTM; não há variante menor sem trocar o runtime.
+
+# ---------------------------------------------------------------------------
+# Stage 1 — builder: instala as dependências num venv isolado.
+# ---------------------------------------------------------------------------
+FROM python:3.11.13-slim-bookworm@sha256:86adf8dbadc3d6e82ee5dd2c74bec2e1c2467cdad47886280501df722372d2e1 AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /build
+
+# Ferramentas de build (só neste stage; não vão para a imagem final).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --upgrade pip \
+    && /opt/venv/bin/pip install -r requirements.txt
+
+# ---------------------------------------------------------------------------
+# Stage 2 — runtime: só o venv pronto + o código do bot.
+# ---------------------------------------------------------------------------
+FROM python:3.11.13-slim-bookworm@sha256:86adf8dbadc3d6e82ee5dd2c74bec2e1c2467cdad47886280501df722372d2e1
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /app
+
+# Usuário não-root (uid fixo, sem shell de login).
+RUN groupadd --system --gid 10001 bot \
+    && useradd --system --uid 10001 --gid bot --no-log-init \
+       --home-dir /app --shell /usr/sbin/nologin bot \
+    && mkdir -p /app/mlruns /app/.mlflow-checkpoints \
+    && chown -R bot:bot /app
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=bot:bot bot_trading.py data_handler.py exchange_connector.py \
+    model.py model_registry.py pipeline.py strategy.py telegram_notifier.py \
+    time_utils.py train.py utils.py ./
+COPY --chown=bot:bot .env.example ./
+
+USER bot
+
+# O modelo NÃO vai na imagem: na primeira execução, rode o treino
+# (gera o registro local — mlflow.db + mlruns — em /app) ou monte um registro existente:
+#   docker run --rm --env-file .env -v "$PWD/mlruns:/app/mlruns" -v "$PWD/mlflow.db:/app/mlflow.db" meu-bot-de-trading
+# Sem modelo registrado, o bot falha rápido orientando a rodar train.py.
+CMD ["python", "bot_trading.py"]

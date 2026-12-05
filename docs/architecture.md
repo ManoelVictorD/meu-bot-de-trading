@@ -1,9 +1,9 @@
 # Arquitetura — meu-bot-de-trading
 
 > Documento de arquitetura do bot de trading BTC/USDT na Binance com
-> previsão LSTM. Baseado no código real do repositório (commit `999ab02`
-> + correções locais da auditoria 2026-12-05). Nada aqui descreve
-> funcionalidade que não existe no código.
+> previsão LSTM. Baseado no código real do repositório (P0 + P1,
+> 2026-12-05). Nada aqui descreve funcionalidade que não existe no
+> código.
 
 ---
 
@@ -17,7 +17,7 @@
 | UC-2 | Gerenciar risco por operação | Dimensionar cada posição pelo risco (fração do capital arriscada), com stop loss (1,5%) e take profit (3,0%) verificados a cada ciclo. |
 | UC-3 | Operar sem dinheiro real | Rodar em DRY_RUN (ordens simuladas) e/ou na testnet da Binance, para validar estratégia e modelo sem expor capital. |
 | UC-4 | Alertar o operador | Enviar alertas de abertura/fechamento de posição e de erros ao Telegram (opcional). |
-| UC-5 | Retreinar o modelo | Regerar o arquivo `lstm_model_advanced.h5` com `train.py`, mantendo as mesmas features e arquitetura. |
+| UC-5 | Retreinar o modelo | Regerar o modelo LSTM com `train.py`, registrando params, métricas e avaliação no MLflow e publicando a nova versão no registro (`lstm-btc-usdt`, alias `champion`). |
 
 ### 1.2 O que o bot NÃO faz (fora de escopo)
 
@@ -32,8 +32,11 @@
 - **Dinheiro real é opt-in duplo:** exige `DRY_RUN=false` **e** `BINANCE_TESTNET=false` explícitos no `.env`. O padrão é seguro (`DRY_RUN=true`, `BINANCE_TESTNET=true`).
 - **Dependência de rede:** o bot precisa da API da Binance (candles, ordens, cotação USDT/BRL) e, opcionalmente, do Telegram. Sem rede, os ciclos falham e tentam de novo — o loop nunca morre por erro transitório.
 - **Mínimo da exchange:** o par BTC/USDT exige ordem de no mínimo ~US$ 10. Com o capital padrão (R$ 100), o custo da ordem fica ~US$ 11–12 — margem fina, monitorada por aviso em log (ver §4.3).
-- **Python 3.11+** e dependências fixadas em `requirements.txt` (TensorFlow 2.20, ccxt 4.5.40, pandas 2.3.2, entre outras).
-- **Modelo fixo:** a arquitetura e as features do modelo salvo não podem mudar sem retreino (ver §4.4).
+- **Modelo versionado no registro:** o `.h5` não é mais versionado no
+  Git (ver §4.4). O modelo vive no registro do MLflow (local, SQLite `mlflow.db`).
+- **Modelo fixo:** a arquitetura e as features do modelo registrado não
+  podem mudar sem retreino (ver §4.4).
+- **Python 3.11+** e dependências fixadas em `requirements.txt` (TensorFlow 2.20, MLflow 3.18, ccxt 4.5.40, pandas 2.3.2, entre outras).
 
 ---
 
@@ -52,16 +55,23 @@
    .env ─────────────► ┌─────┴──────────────┐
    (configuração)      │   bot_trading.py   │  loop principal (main)
                        │   (orquestrador)   │
-                       └──┬──────┬──────┬──┘
-                          │      │      │
-              ┌───────────┘      │      └───────────┐
+                       └─┬───────┬──────┬───┘
+                         │       │      │
+              ┌──────────┘       │      └───────────┐
               ▼                  ▼                  ▼
      ┌──────────────┐   ┌──────────────┐   ┌──────────────────┐
-     │ data_handler │   │    model     │   │    strategy      │
-     │ candles +    │   │  LSTM (90,3) │   │  sinal · stop/   │
-     │ indicadores  │   │  -> preço    │   │  alvo · sizing   │
-     └──────────────┘   └──────────────┘   └──────────────────┘
-              │                  │                  │
+     │   pipeline   │   │    model     │   │    strategy      │
+     │ fila + cache │   │  LSTM (90,3) │   │  sinal · stop/   │
+     │ (SQLite)     │   │  -> preço    │   │  alvo · sizing   │
+     └──────┬───────┘   └──────▲───────┘   └──────────────────┘
+            │                  │
+            ▼                  │ MLflow registry
+     ┌──────────────┐   ┌──────┴───────┐
+     │ data_handler │   │model_registry│
+     │ candles +    │   │ (champion)   │
+     │ indicadores  │   └──────────────┘
+     └──────────────┘
+              │                  │
               └──────────────────┴──────────────────┘
                           │
                  ┌────────┴─────────┐
@@ -70,13 +80,18 @@
         │    utils     │   │ telegram_notifier│
         │ log seguro · │   │ alertas (opcional)│
         │ env · retry  │   └──────────────────┘
+        │ time_utils   │
+        │ (UTC/ms)     │
         └──────────────┘
-```
 
-O bot é um **processo único, síncrono, em loop**: não há filas, workers,
-banco de dados nem serviços externos além da Binance e do Telegram.
-Cada ciclo é independente (exceto pela posição em memória) e dura
-segundos; entre ciclos o processo dorme por `POLL_INTERVAL_SECONDS`.
+O bot é um **processo único, síncrono, em loop** — mas, desde a P1, a
+ingestão e a inferência não se falam diretamente: a ingestão busca os
+candles (com cache-aside) e enfileira o snapshot; a inferência consome
+o snapshot mais recente da fila (ver §3.10). Não há workers, banco de
+dados de séries nem serviços externos além da Binance, do Telegram e do
+registro local do MLflow. Cada ciclo é independente (exceto pela posição
+em memória) e dura segundos; entre ciclos o processo dorme por
+`POLL_INTERVAL_SECONDS`.
 
 **Princípio de desenho:** módulos separados por responsabilidade, com as
 regras de decisão (estratégia) em **funções puras** — sem rede, sem estado
@@ -92,21 +107,28 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
 |---|---|---|
 | Orquestrador | `bot_trading.py` | Loop principal, ciclo de decisão, estado da posição, shutdown limpo |
 | Dados | `data_handler.py` | Busca de candles, indicadores, preparação da entrada do modelo |
-| Modelo | `model.py` | Definição da LSTM e carregamento do `.h5` |
+| Pipeline | `pipeline.py` | Fila de ingestão + cache-aside de candles (SQLite, TTL) |
+| Modelo | `model.py` | Definição da LSTM, validação de shapes e carregamento por arquivo (legado) |
+| Registro | `model_registry.py` | Resolução da origem do modelo e registro/carregamento via MLflow |
+| Tempo | `time_utils.py` | Disciplina de tempo: UTC em ms, sem datetime naive |
 | Estratégia | `strategy.py` | Sinal, stop/take profit, dimensionamento por risco (funções puras) |
 | Exchange | `exchange_connector.py` | Conexão Binance via CCXT, validação e envio de ordens |
 | Notificação | `telegram_notifier.py` | Alertas via Telegram (opcional) |
 | Utilitários | `utils.py` | Logging com redação de segredos, leitura de env, retry |
-| Treino | `train.py` | Retreino da LSTM e regeneração do `.h5` |
-| Testes | `tests/` | 27 testes unitários (`test_strategy.py`, `test_utils.py`) |
+| Treino | `train.py` | Retreino da LSTM, avaliação e publicação no registro do MLflow |
+| Testes | `tests/` | Testes unitários (`test_strategy.py`, `test_utils.py`, `test_time_utils.py`, `test_pipeline.py`, `test_model_registry.py`) |
 
 ### 3.1 `bot_trading.py` — orquestrador (entrypoint)
 
 - `run()` é o loop principal: roda até SIGINT/SIGTERM. Valida a
-  configuração (`_validate_config`), liga o logging, conecta na exchange
-  e carrega o modelo — e só então entra no ciclo.
-- Cada ciclo: (1) cotação USDT/BRL → capital em USD; (2) candles +
-  indicadores; (3) previsão da LSTM; (4) sinal; (5) gerência da posição.
+  configuração (`_validate_config`), liga o logging, conecta na exchange,
+  carrega o modelo do registro do MLflow (`model_registry.load_model`) e
+  abre o SQLite da fila/cache (`pipeline.connect_pipeline_db`) — e só
+  então entra no ciclo.
+- Cada ciclo: (1) cotação USDT/BRL → capital em USD; (2) ingestão:
+  candles via cache-aside + enqueue do snapshot; (3) inferência:
+  consumo do snapshot mais recente da fila, indicadores, previsão da
+  LSTM; (4) sinal; (5) gerência da posição.
 - A posição é um `dataclass Position` com estados `pending_buy` →
   `open` → `pending_sell` → encerrada. **Uma ordem só vira posição
   aberta após confirmação de preenchimento** (`fetch_order_status` ==
@@ -119,11 +141,19 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
 
 ### 3.2 `data_handler.py` — dados e features
 
+- `ohlcv_to_dataframe(ohlcv, lookback, ema_period, volatility_lookback)`:
+  única fonte da conversão de linhas OHLCV brutas para o DataFrame com
+  indicadores — usada tanto pela busca direta quanto pelo caminho com
+  cache/fila, para que um candle cacheado passe exatamente pela mesma
+  construção de features que um candle fresco. Timestamps validados como
+  ms UTC (`time_utils.exchange_timestamp_to_ms`) e a coluna `timestamp`
+  é tz-aware (UTC).
 - `fetch_historical_data(symbol, timeframe, lookback, ema_period,
   volatility_lookback, exchange, limit)`: busca candles OHLCV via CCXT
   (reutiliza a conexão quando fornecida; senão usa um cliente público
-  sem chaves) e calcula os indicadores. Retorna `None` em falha —
-  o chamador decide (o bot tenta no próximo ciclo).
+  sem chaves) e delega a `ohlcv_to_dataframe`. Retorna `None` em falha —
+  o chamador decide (o bot tenta no próximo ciclo). Usada por `train.py`;
+  o loop do bot usa o caminho com cache/fila (`pipeline`).
 - **Features fixas, nesta ordem:** `[close, atr, ema_20]`
   (`FEATURE_COLUMNS`). O ATR aqui é a média móvel do range
   (`high - low`) — **não** o ATR clássico de Wilder. A definição foi
@@ -140,16 +170,20 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
 
 ### 3.3 `model.py` — rede LSTM
 
-- Arquitetura do modelo salvo, verificada nos pesos do `.h5`:
+- Arquitetura do modelo registrado, verificada nos pesos:
   `Input(90, 3) -> LSTM(64, return_sequences=True) -> LSTM(64) ->
   Dense(32) -> Dense(1)`. Entrada = 90 candles × 3 features;
   saída = 1 valor (preço do próximo candle).
 - `build_lstm_model(input_shape=(90, 3), output_shape=1)` reproduz
   exatamente essa arquitetura (sem Dropout nem regularização — qualquer
   mudança impediria o carregamento dos pesos salvos).
-- `load_model(model_path)` carrega com `compile=False` (inferência não
-  precisa do otimizador) e **valida** input/output contra o esperado,
-  falhando rápido com mensagem clara se o arquivo for incompatível.
+- `validate_model_shapes(model)` é a validação única de arquitetura,
+  usada tanto pelo carregamento por arquivo quanto pelo carregamento via
+  MLflow (`model_registry`).
+- `load_model(model_path)` carrega um arquivo `.h5`/`.keras` com
+  `compile=False` (inferência não precisa do otimizador) e valida os
+  shapes. É o caminho **legado**: o `.h5` não é mais versionado no Git;
+  o caminho oficial é `model_registry.load_model` (ver §3.11).
 
 ### 3.4 `strategy.py` — decisão e risco (funções puras)
 
@@ -210,18 +244,26 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
 - `retry`: decorador de retry com backoff exponencial para chamadas de
   rede instáveis.
 
-### 3.8 `train.py` — retreino
+### 3.8 `train.py` — retreino e publicação no MLflow
 
 - CLI: `python train.py [--epochs 50] [--limit 1500] [--output
-  lstm_model_advanced.h5]`. Busca candles, monta o dataset com
-  normalização **por janela** (cada janela de 90 candles escalada com um
-  scaler ajustado na própria janela — idêntico à inferência),
-  divide treino/validação cronologicamente (80/20, sem embaralhar —
-  embaralhar séries temporais vazaria informação do futuro) e treina
-  com `EarlyStopping` (restaura os melhores pesos) +
-  `ModelCheckpoint` (salva o melhor `val_loss`).
-- **Atenção:** rodar sobrescreve o `.h5` atual. Faça backup do modelo em
-  uso e valide o novo modelo em DRY_RUN antes de operar com ele.
+  modelo.keras]`. Busca candles, monta o dataset com normalização
+  **por janela** (cada janela de 90 candles escalada com um scaler
+  ajustado na própria janela — idêntico à inferência), divide
+  treino/validação cronologicamente (80/20, sem embaralhar — embaralhar
+  séries temporais vazaria informação do futuro) e treina com
+  `EarlyStopping` (restaura os melhores pesos).
+- Dentro de uma run do experimento `lstm-btc-usdt`, registra params
+  (épocas, batch, lookback, símbolo, features, arquitetura) e métricas
+  de avaliação (`val_loss` da melhor época, `val_mae`, `val_rmse` em
+  unidades escaladas) e publica o modelo no registro como
+  `lstm-btc-usdt`, apontando o alias `champion` para a nova versão
+  (ver §3.11). O bot carrega o campeão na próxima inicialização.
+- **Atenção:** retreinar e registrar SUBSTITUI o `champion`. Faça backup
+  da decisão (a versão anterior continua no registro — o alias é que
+  muda) e valide o novo modelo em DRY_RUN antes de operar com ele.
+  `--output` é só uma exportação local opcional (`.keras`), nunca
+  commitada.
 
 ### 3.9 `tests/` — testes unitários
 
@@ -230,17 +272,88 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
   garantia de que a perda máxima nunca excede o risco).
 - `tests/test_utils.py`: leitura de env (bool/float/int) e redação de
   segredos.
-- **27 testes, todos passando** (`pytest`, 2026-12-05). Rodam só com a
-  biblioteca padrão — `strategy.py` e `utils.py` não importam
-  dependências pesadas por desenho, então o CI não precisa instalar
-  TensorFlow para testar a lógica de decisão (o job de CI instala o
-  `requirements.txt` completo de qualquer forma; ver
-  `.github/workflows/ci.yml`).
+- `tests/test_time_utils.py`: disciplina de tempo — round-trip
+  ms↔datetime, rejeição de datetime naive e de timestamp em segundos,
+  expiração de TTL.
+- `tests/test_pipeline.py`: fila + cache-aside — hit/miss/expiração do
+  cache, `get_or_fetch` sem cachear falha, semântica de `pop_latest`
+  (só o mais recente), persistência do snapshot após reabrir o SQLite.
+- `tests/test_model_registry.py`: resolução da origem do modelo
+  (`MODEL_URI` > `MODEL_FILE` existente > `champion`), carregamento do
+  registro e publicação (params/métricas/alias) — com um MLflow falso,
+  sem TensorFlow.
+- **68 testes, todos passando** (`pytest`, 2026-12-05). `strategy`,
+  `utils`, `time_utils`, `pipeline` e `model_registry` rodam só com a
+  biblioteca padrão — não importam dependências pesadas por desenho, e
+  o CI não precisa instalar o TensorFlow para testar a lógica de decisão
+  (o job de CI instala o `requirements.txt` completo de qualquer forma;
+  ver `.github/workflows/ci.yml`).
 - O que **não** é testado: `data_handler` (precisa de rede/dados),
   `model` (precisa de TensorFlow), `exchange_connector` (precisa da
   Binance) e `bot_trading.run()` (loop infinito com dependências
   externas). Esses caminhos são validados por revisão e por execução
   em DRY_RUN/testnet.
+
+### 3.10 `pipeline.py` — fila + cache-aside (P1)
+
+- **Por quê (system-design-primer):** fila desacoplando ingestão e
+  inferência; cache-aside de candles. O bot original buscava candles e
+  previa no mesmo passo, na mesma função — uma falha de rede na busca
+  era uma falha do ciclo inteiro, e cada ciclo pagava uma chamada à
+  Binance mesmo quando os dados ainda estavam frescos.
+- **Implementação leve, sem dependências novas:** só a biblioteca
+  padrão (`sqlite3` + `json`). Nada de Redis/Kafka: um par, um ciclo
+  por minuto, não precisa de broker. O aviso contra sobre-engenharia
+  (awesome-scalability) vale aqui — nada de CQRS/event sourcing num
+  repo pequeno.
+- `CandleCache`: cache-aside por chave `symbol|timeframe|limit`, com
+  TTL (padrão 90 s, `CANDLE_CACHE_TTL_SECONDS`). Guarda as linhas OHLCV
+  brutas — nunca o DataFrame com indicadores, para não haver divergência
+  entre o cacheado e a definição atual de features. Em falha da fonte,
+  nada é cacheado (um miss continua sendo um miss).
+- `IngestionQueue`: fila FIFO persistida. A ingestão enfileira
+  `{symbol, timeframe, fetched_at_ms, ohlcv}`; a inferência consome o
+  snapshot **mais recente** pendente (`pop_latest`) e descarta os mais
+  antigos — para previsão só o candle mais fresco importa. Se o processo
+  cair entre o `enqueue` e o consumo, o snapshot continua pendente no
+  SQLite e é consumido na próxima execução.
+- Uma só conexão SQLite para os dois (`connect_pipeline_db`), caminho
+  em `PIPELINE_DB_PATH` (padrão `pipeline.sqlite3`, no `.gitignore` —
+  é estado local, nunca commitado).
+- **Evolução futura (documentada, não implementada):** o produtor pode
+  virar uma thread/processo separado que enfileira a cada
+  `POLL_INTERVAL_SECONDS`, e a inferência consumir em seu próprio ritmo.
+  A interface (`enqueue`/`pop_latest`) já é a fronteira entre os dois
+  lados — a mudança é só de quem chama, não do contrato. O próximo
+  passo antes disso é persistir a posição (§4.5), não paralelizar.
+
+### 3.11 `model_registry.py` — MLflow (P1)
+
+- Tracking local em SQLite (`mlflow.db`, custo zero, nenhum servidor) e registro
+  do modelo `lstm-btc-usdt` com alias `champion`.
+- `resolve_model_source()`: prioridade `MODEL_URI` (env) >
+  `MODEL_FILE` existente (legado) > `models:/lstm-btc-usdt@champion`.
+- `load_model(source)`: despacha entre URI do MLflow
+  (`models:/`, `runs:/` — carregado com `mlflow.tensorflow.load_model`
+  + validação de shapes) e arquivo local.
+- `register_trained_model(model, run_id, params, metrics)`: registra
+  params/métricas, salva o modelo (flavor TensorFlow), cria a versão
+  no registro e aponta o alias `champion` para ela.
+- O `mlflow` é importado de forma preguiçosa (dentro das funções):
+  quem não treina nem carrega modelo não paga o import.
+
+### 3.12 `time_utils.py` — disciplina de tempo (P1)
+
+- **Regra de código (every-programmer-should-know — falsidades sobre
+  tempo/fusos): todo timestamp do bot é UTC, representado como
+  milissegundos desde a época Unix (`int`).** Não existem datetimes
+  naive, timestamps em segundos ou horário local no código.
+- `now_ms()` / `utc_now()` / `to_epoch_ms()` / `from_epoch_ms()` /
+  `format_utc_iso()` (só para logs) / `exchange_timestamp_to_ms()`
+  (valida e normaliza o timestamp do candle; rejeita segundos por
+  engano) / `is_expired()` (comparação de TTL em ms UTC).
+- A Binance devolve ms UTC; o pandas, o SQLite e os logs concordam
+  sobre o que um número significa porque todos passam por aqui.
 
 ---
 
@@ -253,15 +366,23 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
                 │
 Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
                 │  + cotação USDT/BRL
+                │  [cache-aside: hit dentro do TTL (90 s) evita a rede]
                 ▼
-        indicadores: atr (média do range), ema_20
+        IngestionQueue.enqueue(snapshot {symbol, timeframe,
+                                         fetched_at_ms, ohlcv})
+                │
+                ▼
+        IngestionQueue.pop_latest() ──► snapshot mais recente
+                │
+                ▼
+        ohlcv_to_dataframe ──► indicadores: atr (média do range), ema_20
                 │
                 ▼
         janela (1, 90, 3) [close, atr, ema_20]
         + MinMaxScaler (fit nas últimas 90 linhas)
                 │
                 ▼
-        LSTM ──► preço previsto do próximo candle
+        LSTM (do registro do MLflow, champion) ──► preço previsto
                 │
                 ▼
         get_signal(previsto, atual, ema_20) ──► BUY / SELL / HOLD
@@ -279,7 +400,7 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
         │
         ▼
   Telegram: abertura / fechamento / erro (opcional)
-  Logs: console + bot.log (segredos mascarados)
+  Logs: console + bot.log (segredos mascarados, timestamps UTC em ms)
 ```
 
 ### 4.2 Segurança
@@ -298,9 +419,15 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
 - **Validação antes do envio.** Ordens são validadas contra os limites
   mínimos do par e formatadas na precisão da exchange antes de ir à
   Binance; valores inválidos levantam `ValueError` nas funções puras.
-- **Análise estática no CI.** Bandit, Semgrep, CodeQL e Gitleaks rodam
-  a cada push/PR (ver `.github/workflows/ci.yml`). Ver `SECURITY.md`
-  para o processo de reporte de vulnerabilidades.
+- **Análise estática e varredura no CI.** Bandit, Semgrep, CodeQL,
+  Gitleaks e Trivy (imagem Docker) rodam a cada push/PR (ver
+  `.github/workflows/ci.yml`). Ver `SECURITY.md` para o processo de
+  reporte de vulnerabilidades.
+- **Modelo de ameaça e runbook.** `docs/threat-model.md` (STRIDE,
+  kill chains da chave e do modelo) e `docs/runbook-chaves.md`
+  (criação sem saque, whitelist de IP, rotação a cada 90 dias,
+  kill-switch, resposta a incidente). A chave é a joia da coroa —
+  os dois documentos são parte da arquitetura, não apêndice.
 - **Limite honesto:** o fail-open de `validate_order` (ordem enviada
   sem validação de mínimo quando os limites não carregam) é um risco
   conhecido e documentado — a exchange rejeitaria a ordem, mas o bot
@@ -319,47 +446,87 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
 | Fail-open na validação de limites | Não travar o bot quando a exchange não responde `load_markets` | Ordem abaixo do mínimo pode ser enviada e rejeitada pela Binance (registrado como ERROR) |
 | ATR = média do range (não Wilder) | Fidelidade ao treinamento — mudar sem retreinar degradaria o modelo | Indicador não é o ATR "clássico"; quem ler o código sem o comentário pode achar que é bug |
 
-### 4.4 Modelo versionado — decisão registrada (2026-12-05)
+### 4.4 Modelo versionado — decisão registrada (2026-12-05, revista na P1)
 
-**Decisão: o arquivo `lstm_model_advanced.h5` (657 KB) permanece
-versionado no Git, commitado normalmente. NÃO usar Git LFS e NÃO
-descomitar o arquivo.**
+**Decisão original (P0, 2026-12-05):** o arquivo
+`lstm_model_advanced.h5` (657 KB) permanecia versionado no Git,
+commitado normalmente — sem Git LFS e sem descomitar. Motivos na época:
+tamanho muito abaixo dos limites do GitHub, custo zero do LFS evitado,
+reprodutibilidade (qualquer clone rodava o bot sem retreinar) e
+regenerabilidade via `train.py`.
 
-Motivos:
+**Revisão (P1, 2026-12-05): a decisão foi revertida.** O `.h5` foi
+**removido do repositório** e o modelo passou a viver no **registro do
+MLflow** (`lstm-btc-usdt`, alias `champion`, tracking local em
+SQLite `mlflow.db`). Motivos da reversão:
 
-1. **Tamanho:** 657 KB está muito abaixo do limite de 100 MB por
-   arquivo do GitHub e do limite de 1 GB por repositório — não há
-   custo nem bloqueio.
-2. **Custo zero:** Git LFS tem cota gratuita limitada (1 GB de
-   armazenamento / 1 GB de banda por mês) e adicionaria uma dependência
-   de serviço; sem benefício para um arquivo de 657 KB.
-3. **Reprodutibilidade:** o `.h5` é o artefato que o bot carrega por
-   padrão (`MODEL_FILE=lstm_model_advanced.h5`). Versioná-lo garante
-   que qualquer clone rode o bot sem precisar retreinar (que exige
-   TensorFlow + download de candles + tempo de treino).
-4. **Regenerável:** `train.py` regenera o arquivo com a mesma
-   arquitetura; um retreino futuro substitui o `.h5` por um novo commit
-   — o histórico do Git guarda as versões anteriores.
+1. **Versionamento de verdade:** o Git guarda blobs, não modelos — sem
+   params, sem métricas, sem avaliação, sem saber qual treino gerou
+   qual arquivo. O MLflow registra tudo isso por run e por versão
+   (`val_loss`, `val_mae`, `val_rmse`, épocas, lookback, features).
+2. **Comparação entre versões:** o alias `champion` aponta para a
+   versão aprovada; a anterior continua no registro e pode voltar a ser
+   `champion` se o novo treino for pior — com o `.h5` no Git, "voltar"
+   era caçar um commit.
+3. **Custo zero mantido:** tracking local em SQLite (`mlflow.db`), nenhum servidor,
+   nenhum serviço pago — a mesma economia que motivou a decisão original.
+4. **O trade-off aceito:** um clone fresco não roda o bot sem antes
+   rodar `python train.py` (treina e registra localmente) ou restaurar
+   um backup do `.h5` e apontar `MODEL_FILE` para ele. O README deixa
+   isso explícito no §"Como Executar"; o bot falha rápido com a
+   orientação se não houver modelo registrado.
 
-O `.gitignore` contém a regra `*.h5` **apenas** para impedir que novos
-arquivos de modelo sejam commitados por acidente — o arquivo atual já
-estava rastreado antes da regra existir e **continua rastreado**
-(o Git não deixa de rastrear um arquivo só porque ele casa com uma
-regra nova do `.gitignore`). Para remover o rastreamento um dia (ex.:
-migrar para LFS), seria preciso `git rm --cached <arquivo>` — decisão
-futura, não desta fundação.
+O blob do `.h5` continua no histórico do Git (é um artefato, não um
+segredo — não há reescrita de histórico). O `.gitignore` contém `*.h5`,
+`*.keras`, `mlruns/` e `*.sqlite3` para que nenhum artefato de modelo
+ou estado local volte a ser commitado por acidente.
 
 ### 4.5 Escala
 
 - **Hoje:** processo único, um par, um ciclo por minuto, sem estado
-  persistente. Escala vertical zero — o gargalo é a latência da API,
-  não CPU (a inferência da LSTM é uma passada por ciclo).
+  persistente — exceto a fila/cache em SQLite (que sobrevive a
+  reinícios) e o registro local do MLflow. Escala vertical zero — o
+  gargalo é a latência da API, não CPU (a inferência da LSTM é uma
+  passada por ciclo).
+- **Consistência (system-design-primer):** forte para ordens (a posição
+  só vira "open" após confirmação de fill; ordens são validadas antes
+  do envio) e eventual para exibição (o cache-aside pode servir candles
+  de até 90 s; a previsão usa o snapshot mais recente da fila, não
+  necessariamente o candle do último milissegundo).
 - **Se crescer:** (a) persistir a posição (arquivo/SQLite) para
-  sobreviver a reinícios; (b) separar ingestão de dados, inferência e
-  execução em serviços; (c) backtest com dados históricos antes de
-  qualquer mudança de estratégia; (d) múltiplos pares/símbolos com
-  um modelo por par. Nada disso existe hoje — e não deve ser
+  sobreviver a reinícios; (b) separar ingestão e inferência em
+  processos (a fronteira já existe — `pipeline.py`, ver §3.10);
+  (c) backtest com dados históricos antes de qualquer mudança de
+  estratégia; (d) múltiplos pares/símbolos com um modelo por par;
+  (e) tracking remoto do MLflow (servidor) quando houver mais de uma
+  máquina treinando. Nada disso existe hoje — e não deve ser
   adicionado sem testes cobrindo o novo caminho.
+
+### 4.6 Disciplina de tempo (P1)
+
+**Regra de código: todo timestamp é UTC, em milissegundos desde a época
+Unix (`int`).** Ver `time_utils.py` (§3.12). Consequências práticas:
+
+- A coluna `timestamp` do DataFrame é tz-aware (UTC); timestamps da
+  exchange são validados como ms antes de qualquer uso (segundos por
+  engano são rejeitados com erro claro, não silenciosamente).
+- `fetched_at_ms` (cache e fila) e os logs usam o mesmo relógio — dá
+  para correlacionar um ciclo com as ordens da Binance sem conversão.
+- O TTL do cache e qualquer comparação de idade são feitos em ms UTC
+  (`time_utils.is_expired`), nunca com datetime naive ou horário local.
+- `format_utc_iso()` existe só para exibição (logs, mensagens). Nunca
+  armazene, compare ou ordene pela string — o valor canônico é o `int`.
+
+### 4.7 Fila + cache-aside (P1)
+
+Ver §3.10 para a implementação. As decisões de desenho:
+
+| Decisão | Por quê | Custo / risco residual |
+|---|---|---|
+| SQLite em vez de Redis/Kafka | Zero dependência nova, zero custo, zero serviço para operar; o volume é um snapshot por minuto | Concorrência limitada a um processo (aceito — o bot é single-process) |
+| Cache guarda OHLCV bruto, não o DataFrame | Indicadores recalculados a cada consumo — sem divergência entre o cacheado e a definição atual de features | Recalcula indicadores no hit (barato: ~160 linhas) |
+| `pop_latest` descarta snapshots antigos | Para previsão só o candle mais fresco importa | Um consumidor lento nunca processa dado obsoleto — mas também nunca "vê" o que perdeu (aceito: previsão não é auditoria) |
+| TTL 90 s (padrão) | Com `POLL_INTERVAL_SECONDS=60`, ~metade dos ciclos evita a rede | Candles com até 90 s de idade alimentam a previsão (consistência eventual — ver §4.5) |
 
 ---
 
@@ -368,10 +535,21 @@ futura, não desta fundação.
 ```bash
 cp .env.example .env   # preencher chaves (testnet, sem saque)
 pip install -r requirements.txt
-python -m pytest tests/          # 27 testes
-python bot_trading.py            # DRY_RUN + testnet por padrão
-python train.py                  # retreina e sobrescreve o .h5
+python -m pytest tests/          # testes unitários
+python train.py                  # treina, avalia e registra o modelo no MLflow
+python bot_trading.py            # DRY_RUN + testnet por padrão; carrega o champion
 ```
 
-Ver `README.md` para o guia completo e `SECURITY.md` para o reporte
-de vulnerabilidades.
+Na primeira execução após o clone, `python train.py` é obrigatório: o
+modelo não vem no repositório (vive no registro local do MLflow, ver
+§4.4). Sem modelo registrado, o bot falha rápido orientando a rodar o
+treino. Com Docker (ver `Dockerfile`):
+
+```bash
+docker build -t meu-bot-de-trading .
+docker run --rm --env-file .env -v "$PWD/mlruns:/app/mlruns" -v "$PWD/mlflow.db:/app/mlflow.db" meu-bot-de-trading
+```
+
+Ver `README.md` para o guia completo, `SECURITY.md` para o reporte de
+vulnerabilidades, `docs/threat-model.md` para o modelo de ameaça e
+`docs/runbook-chaves.md` para o runbook das chaves.

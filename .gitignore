@@ -5,17 +5,29 @@
 venv/
 __pycache__/
 
+# Modelos treinados: NENHUM artefato de modelo é versionado no Git desde
+# 2026-12-05 (P1) — o modelo vive no registro do MLflow (ver
+# model_registry.py e docs/architecture.md §4.4). O .h5 antigo
+# (lstm_model_advanced.h5) foi removido do repositório; o blob continua no
+# histórico do Git (é um artefato, não um segredo — não há reescrita de
+# histórico). Estas regras impedem que novos artefatos sejam commitados
+# por acidente.
+*.h5
+*.keras
+
+# MLflow: tracking local (experimentos, runs e registro). Estado local,
+# nunca commitado — cada clone gera o seu com `python train.py`.
+mlruns/
+mlflow.db
+
+# Pipeline (fila + cache-aside): SQLite local. Estado, nunca commitado.
+*.sqlite3
+
 # Logs e artefatos gerados em execução
 *.log
 *.pkl
 *.csv
 data/
-
-# Modelos treinados: o .h5 atual (lstm_model_advanced.h5) já está versionado
-# e continua versionado — esta regra só impede que NOVOS arquivos de modelo
-# sejam commitados por acidente. Para remover o rastreamento do arquivo atual
-# (se um dia migrar para Git LFS), use `git rm --cached <arquivo>`.
-*.h5
 
 # Sistema e ferramentas
 .DS_Store

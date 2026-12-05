@@ -1,9 +1,12 @@
 """Bot de trading BTC/USDT na Binance com previsão LSTM.
 
 Fluxo a cada ciclo:
-1. Busca a cotação USDT/BRL e os candles recentes (reutilizando a conexão).
-2. Prepara a janela de 90 candles x 3 features [close, atr, ema_20] e prevê
-   o preço do próximo candle com o modelo LSTM.
+1. Ingestão: busca os candles recentes via cache-aside (``pipeline``) e
+   enfileira o snapshot na fila de ingestão (SQLite).
+2. Inferência: consome o snapshot mais recente da fila, calcula os
+   indicadores e prepara a janela de 90 candles x 3 features
+   [close, atr, ema_20] e prevê o preço do próximo candle com o modelo
+   LSTM (carregado do registro do MLflow — ver ``model_registry``).
 3. Gera o sinal (compra/venda/espera) com filtro de tendência (EMA 20).
 4. Sem posição e sinal BUY: dimensiona a posição pelo risco, envia a ordem
    limite e só abre a posição após confirmar o preenchimento (fill).
@@ -28,8 +31,8 @@ from dataclasses import dataclass
 from typing import Optional
 
 from data_handler import (
-    fetch_historical_data,
     inverse_transform_price,
+    ohlcv_to_dataframe,
     prepare_input_data,
 )
 from exchange_connector import (
@@ -40,9 +43,17 @@ from exchange_connector import (
     get_market_limits,
     get_usdt_brl_rate,
 )
-from model import load_model
+from model_registry import load_model, resolve_model_source
+from pipeline import (
+    CandleCache,
+    IngestionQueue,
+    cache_key,
+    connect_pipeline_db,
+    snapshot_payload,
+)
 from strategy import calculate_quantity, check_exit, get_signal
 from telegram_notifier import TelegramNotifier
+from time_utils import now_ms
 from utils import (
     get_env_bool,
     get_env_float,
@@ -59,7 +70,14 @@ TIMEFRAME = get_env_str("TIMEFRAME", "15m")
 FEATURE_LOOKBACK = get_env_int("FEATURE_LOOKBACK", 90)
 EMA_PERIOD = get_env_int("EMA_PERIOD", 20)
 VOLATILITY_LOOKBACK = get_env_int("VOLATILITY_LOOKBACK", 20)
-MODEL_FILE = get_env_str("MODEL_FILE", "lstm_model_advanced.h5")
+# Origem do modelo (MODEL_URI > MODEL_FILE existente > registro do MLflow,
+# models:/lstm-btc-usdt@champion): resolvida dentro de run(), depois que o
+# logging está configurado — ver model_registry.resolve_model_source.
+# MODEL_FILE é legado (o .h5 não é mais versionado); só tem efeito se o
+# arquivo existir no disco.
+# Fila + cache-aside (pipeline): SQLite local, estado — nunca commitado.
+PIPELINE_DB_PATH = get_env_str("PIPELINE_DB_PATH", "pipeline.sqlite3")
+CANDLE_CACHE_TTL_SECONDS = get_env_int("CANDLE_CACHE_TTL_SECONDS", 90)
 TRADING_CAPITAL_BRL = get_env_float("TRADING_CAPITAL_BRL", 100.0)
 RISK_PER_TRADE = get_env_float("RISK_PER_TRADE", 0.01)
 STOP_LOSS_PCT = get_env_float("STOP_LOSS_PCT", 0.015)
@@ -167,7 +185,12 @@ def run() -> None:
 
     notifier = TelegramNotifier()
     exchange = get_binance_conn(require_keys=not DRY_RUN)
-    model = load_model(MODEL_FILE)
+    model = load_model(resolve_model_source())
+
+    # Fila + cache-aside (pipeline.py): uma só conexão SQLite para os dois.
+    pipeline_conn = connect_pipeline_db(PIPELINE_DB_PATH)
+    candle_cache = CandleCache(pipeline_conn)
+    ingestion_queue = IngestionQueue(pipeline_conn)
 
     position = Position()
     consecutive_errors = 0
@@ -187,6 +210,11 @@ def run() -> None:
     while not _stop_event.is_set():
         try:
             # 1. Câmbio e dados -------------------------------------------
+            # Ingestão desacoplada da inferência (pipeline.py): a ingestão
+            # busca os candles (com cache-aside por TTL) e enfileira o
+            # snapshot; a inferência consome o snapshot mais recente da
+            # fila. Se a ingestão falhar, o ciclo tenta de novo — a fila
+            # guarda o último snapshot para a próxima execução.
             brl_rate = get_usdt_brl_rate(exchange)
             if brl_rate is None:
                 logger.warning("Falha ao obter taxa USDT/BRL. Tentando no próximo ciclo.")
@@ -194,9 +222,31 @@ def run() -> None:
                 continue
             capital_usd = TRADING_CAPITAL_BRL / brl_rate
 
-            df = fetch_historical_data(
-                SYMBOL, TIMEFRAME, FEATURE_LOOKBACK, EMA_PERIOD, VOLATILITY_LOOKBACK,
-                exchange=exchange,
+            ohlcv_limit = FEATURE_LOOKBACK + EMA_PERIOD + 50
+            ohlcv = candle_cache.get_or_fetch(
+                cache_key(SYMBOL, TIMEFRAME, ohlcv_limit),
+                lambda: exchange.fetch_ohlcv(
+                    SYMBOL, timeframe=TIMEFRAME, limit=ohlcv_limit
+                ),
+                CANDLE_CACHE_TTL_SECONDS,
+            )
+            if not ohlcv:
+                logger.warning("Falha ao obter candles. Tentando no próximo ciclo.")
+                _stop_event.wait(POLL_INTERVAL_SECONDS)
+                continue
+            ingestion_queue.enqueue(
+                snapshot_payload(SYMBOL, TIMEFRAME, ohlcv, now_ms())
+            )
+            snapshot = ingestion_queue.pop_latest()
+            if snapshot is None:  # defensivo: acabamos de enfileirar
+                logger.warning("Fila de ingestão vazia após enqueue. Tentando no próximo ciclo.")
+                _stop_event.wait(POLL_INTERVAL_SECONDS)
+                continue
+            df = ohlcv_to_dataframe(
+                snapshot["ohlcv"],
+                FEATURE_LOOKBACK,
+                EMA_PERIOD,
+                VOLATILITY_LOOKBACK,
             )
             if df is None or df.empty:
                 logger.warning("Falha ao obter dados históricos. Tentando no próximo ciclo.")
@@ -326,6 +376,7 @@ def run() -> None:
     if position.has_pending_order and position.order_id:
         logger.info("Cancelando ordem pendente %s antes de sair.", position.order_id)
         cancel_order(exchange, position.order_id, SYMBOL)
+    pipeline_conn.close()
     logger.info("Bot encerrado.")
 
 

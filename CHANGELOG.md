@@ -1,0 +1,93 @@
+# Changelog — meu-bot-de-trading
+
+Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
+Versões seguem [SemVer](https://semver.org/lang/pt-BR/) quando houver
+releases publicadas; até lá, o histórico é por data (ver commits).
+
+## [Unreleased]
+
+### Adicionado
+
+- **Fila + cache-aside (P1):** `pipeline.py` — fila de ingestão e cache
+  de candles com TTL, persistidos em SQLite (`pipeline.sqlite3`, estado
+  local), sem dependências novas. A ingestão (busca de candles) e a
+  inferência (LSTM) agora se comunicam só pela fila; o bot consome o
+  snapshot mais recente a cada ciclo. TTL padrão 90 s
+  (`CANDLE_CACHE_TTL_SECONDS`). Ver `docs/architecture.md` §3.10 e §4.7.
+- **MLflow (P1):** tracking de experimentos e registro do modelo LSTM
+  (`model_registry.py`). `train.py` registra params/métricas/avaliação
+  (`val_loss`, `val_mae`, `val_rmse`) e publica o modelo como
+  `lstm-btc-usdt` com o alias `champion`; o bot carrega
+  `models:/lstm-btc-usdt@champion` por padrão. O `.h5` versionado foi
+  **removido do repositório** — o modelo vive no registro local
+  (SQLite `mlflow.db` + artefatos em `./mlruns`, custo zero). Ver README §4 e `docs/architecture.md` §4.4.
+- **Disciplina de tempo (P1):** `time_utils.py` — regra de código: todo
+  timestamp é UTC em milissegundos (`int`); datetimes naive são
+  rejeitados; timestamps da exchange são validados como ms. A coluna
+  `timestamp` do DataFrame passa a ser tz-aware (UTC).
+- **Modelo de ameaça (P1):** `docs/threat-model.md` — ativos, atores,
+  fluxos, ameaças STRIDE, mitigações e as duas kill chains (chave vazada
+  e modelo envenenado), no formato do OWASP Threat Dragon.
+- **Runbook das chaves (P1):** `docs/runbook-chaves.md` — criação da
+  chave (sem saque, whitelist de IP), rotação a cada 90 dias,
+  kill-switch em 5 passos e resposta a incidente de vazamento.
+- **Docker (P1):** `Dockerfile` multi-stage (base `python:3.11.13-slim-bookworm`
+  fixada por tag e digest, usuário não-root `bot`, sem segredos na imagem)
+  e `.dockerignore`. Job `trivy` no CI: build da imagem + varredura
+  HIGH/CRITICAL (só vulnerabilidades corrigíveis bloqueiam).
+- `CONTRIBUTING.md` e este `CHANGELOG.md`.
+- Testes: `tests/test_pipeline.py` (fila + cache-aside),
+  `tests/test_time_utils.py` (disciplina de tempo),
+  `tests/test_model_registry.py` (resolução e registro do modelo, com
+  MLflow falso — sem TensorFlow).
+
+### Alterado
+
+- Dependências com CVEs HIGH/CRITICAL corrigíveis (varredura Trivy
+  local, 2026-12-05 — 29 achados em 5 pacotes): `aiohttp` 3.13.3 →
+  3.14.5 (12 CVEs), `certifi` 2025.4.26 → 2026.11.20 (1 CRITICAL),
+  `cryptography` 46.0.5 → 50.0.2 (3 CVEs; fica na série 50.x porque
+  o `mlflow` 3.18.0 exige `cryptography<51`), `urllib3` 2.4.0 → 2.8.0
+  (6 CVEs). `keras` fica em 3.11.3 (companheiro do `tensorflow`
+  2.20.0): seus 7 CVEs HIGH só somem com o `tensorflow` 2.22.0 —
+  bump que precisa de testes antes (decisão pendente do usuário).
+  Enquanto isso, os 7 CVEs estão no `.trivyignore` com justificativa
+  (o bot só carrega modelos do registro local, `compile=False`) e
+  saem quando o `tensorflow` subir.
+- `data_handler.py`: a conversão OHLCV → DataFrame virou
+  `ohlcv_to_dataframe()` (única fonte, usada pela busca direta e pelo
+  caminho com cache/fila); timestamps validados como ms UTC.
+- `bot_trading.py`: o ciclo usa a fila + cache-aside e carrega o modelo
+  do registro do MLflow (`resolve_model_source()`); `MODEL_FILE` passa a
+  ser legado (só vale se o arquivo existir no disco).
+- `model.py`: validação de shapes extraída para `validate_model_shapes()`
+  (reutilizada pelo carregamento via MLflow); docstring atualizada para
+  o modelo registrado.
+- `train.py`: `--output` passa a ser exportação local opcional (`.keras`);
+  o artefato oficial é o modelo registrado no MLflow. `ModelCheckpoint`
+  em arquivo removido (o EarlyStopping já restaura os melhores pesos).
+- `requirements.txt`: adicionado `mlflow==3.18.0`.
+- `.env.example`: novas variáveis (`MODEL_URI`, `MLFLOW_MODEL_NAME`,
+  `MLFLOW_TRACKING_URI`, `PIPELINE_DB_PATH`,
+  `CANDLE_CACHE_TTL_SECONDS`); `MODEL_FILE` documentado como legado.
+- `.gitignore`: `*.keras`, `mlruns/`, `mlflow.db`, `*.sqlite3`.
+- `.trivyignore`: exceções documentadas dos 7 CVEs do `keras` 3.11.3
+  (ver acima).
+
+### Removido
+
+- `lstm_model_advanced.h5` do repositório (657 KB): o modelo agora vive
+  no registro do MLflow. O blob continua no histórico do Git (é um
+  artefato, não um segredo — não há reescrita de histórico). Para rodar
+  o bot após o clone, execute `python train.py` (treina e registra) ou
+  restaure um backup local do `.h5` e aponte `MODEL_FILE` para ele.
+
+## [2026-12-05] — Fundação (P0)
+
+- CI (GitHub Actions): testes, Bandit, Semgrep, CodeQL, Gitleaks
+  (histórico completo) a cada push/PR.
+- Dependabot habilitado.
+- `SECURITY.md` (política de reporte de vulnerabilidades).
+- `docs/architecture.md` (método em 4 passos do system-design-primer).
+- 27 testes unitários versionados no repo.
+- Correção do job de testes do CI (instalação do pytest).

@@ -18,6 +18,9 @@ Compatibilidade com o modelo treinado (não alterar sem retreinar):
   Ajustar o scaler no histórico inteiro antes de recortar criaria uma
   divergência treino/inferência (train/serve skew). A inversão usa um
   array dummy com a previsão na coluna do preço (coluna 0).
+- Tempo (ver ``time_utils``): todo timestamp é UTC em milissegundos.
+  A coluna ``timestamp`` do DataFrame é tz-aware (UTC); timestamps da
+  exchange são validados como ms antes de qualquer uso.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import MinMaxScaler
 
+from time_utils import exchange_timestamp_to_ms
+
 logger = logging.getLogger("trading_bot.data")
 
 # Features na ordem exata esperada pelo modelo treinado. NÃO reordenar.
@@ -40,6 +45,51 @@ N_FEATURES = len(FEATURE_COLUMNS)
 def _public_exchange() -> ccxt.binance:
     """Cliente público (sem chaves) apenas para dados de mercado."""
     return ccxt.binance({"enableRateLimit": True})
+
+
+def ohlcv_to_dataframe(
+    ohlcv: list[list[float]],
+    lookback: int,
+    ema_period: int,
+    volatility_lookback: int,
+) -> Optional[pd.DataFrame]:
+    """Constrói o DataFrame com indicadores a partir das linhas OHLCV brutas.
+
+    Única fonte da conversão OHLCV → DataFrame: usada tanto por
+    ``fetch_historical_data`` (busca direta) quanto pelo caminho com
+    cache-aside/fila (``pipeline``), para que um candle cacheado passe
+    exatamente pela mesma construção de features que um candle fresco.
+    Cada timestamp é validado como ms UTC (ver ``time_utils``) e a coluna
+    ``timestamp`` do DataFrame é tz-aware (UTC) — nunca naive.
+    Retorna None se os dados forem insuficientes após a limpeza.
+    """
+    if not ohlcv:
+        logger.error("Nenhum candle recebido para montar o DataFrame.")
+        return None
+
+    df = pd.DataFrame(
+        ohlcv, columns=["timestamp", "open", "high", "low", "close", "volume"]
+    )
+    df["timestamp"] = pd.to_datetime(
+        [exchange_timestamp_to_ms(int(ts)) for ts in df["timestamp"]],
+        unit="ms",
+        utc=True,
+    )
+
+    # Indicadores (definições idênticas às do treinamento — ver docstring).
+    df["range"] = df["high"] - df["low"]
+    df["atr"] = df["range"].rolling(window=volatility_lookback, min_periods=1).mean()
+    df["ema_20"] = df["close"].ewm(span=ema_period, adjust=False).mean()
+
+    df = df.dropna()
+    if len(df) < lookback:
+        logger.error(
+            "Dados insuficientes: %d candles após limpeza, necessário %d.",
+            len(df),
+            lookback,
+        )
+        return None
+    return df
 
 
 def fetch_historical_data(
@@ -74,25 +124,7 @@ def fetch_historical_data(
         logger.error("A exchange não retornou candles para %s (%s).", symbol, timeframe)
         return None
 
-    df = pd.DataFrame(
-        ohlcv, columns=["timestamp", "open", "high", "low", "close", "volume"]
-    )
-    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
-
-    # Indicadores (definições idênticas às do treinamento — ver docstring).
-    df["range"] = df["high"] - df["low"]
-    df["atr"] = df["range"].rolling(window=volatility_lookback, min_periods=1).mean()
-    df["ema_20"] = df["close"].ewm(span=ema_period, adjust=False).mean()
-
-    df = df.dropna()
-    if len(df) < lookback:
-        logger.error(
-            "Dados insuficientes: %d candles após limpeza, necessário %d.",
-            len(df),
-            lookback,
-        )
-        return None
-    return df
+    return ohlcv_to_dataframe(ohlcv, lookback, ema_period, volatility_lookback)
 
 
 def prepare_input_data(

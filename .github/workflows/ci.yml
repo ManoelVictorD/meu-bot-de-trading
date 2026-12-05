@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Testes unitários (27 testes; rodam só com a biblioteca padrão, mas o job
+  # Testes unitários (68 testes; rodam só com a biblioteca padrão, mas o job
   # instala o requirements.txt completo para validar que ele instala limpo).
   # pytest NÃO está no requirements.txt (é dependência de teste, não de
   # runtime) — é instalado aqui. Sem ele o job falhava com
@@ -108,3 +108,32 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ---------------------------------------------------------------------------
+  # Trivy — varredura de vulnerabilidades da imagem Docker (ver Dockerfile).
+  # O job constrói a imagem (multi-stage, non-root, base fixada por digest)
+  # e falha se houver vulnerabilidade CORRIGÍVEL de severidade HIGH ou
+  # CRITICAL (ignore-unfixed: sem correção disponível, não bloqueia).
+  # Validado localmente em 2026-12-05: `trivy config` no Dockerfile = 0
+  # misconfigurações; `trivy fs` no requirements.txt encontrou 29 achados
+  # (aiohttp/certifi/cryptography/urllib3 corrigidos por bumps, keras
+  # 3.11.3 excepcionado no .trivyignore — ver CHANGELOG). O build da imagem
+  # em si só é validado aqui, no CI (não há Docker na VM de desenvolvimento).
+  # ---------------------------------------------------------------------------
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t meu-bot-de-trading:ci .
+
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          image-ref: meu-bot-de-trading:ci
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

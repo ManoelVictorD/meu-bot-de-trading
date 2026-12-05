@@ -1,0 +1,21 @@
+# Nada do que é segredo, estado local ou artefato de modelo vai para a imagem.
+.git
+.github
+.env
+.venv
+__pycache__
+.pytest_cache
+*.log
+*.pkl
+*.csv
+*.h5
+*.keras
+mlruns/
+mlflow.db
+*.sqlite3
+data/
+docs/
+tests/
+AUDIT-FIX-REPORT.md
+Dockerfile
+.dockerignore
