@@ -1,0 +1,24 @@
+# Dependabot — atualizações automáticas de dependências.
+# Revisão humana obrigatória: nenhum PR do Dependabot é mergeado
+# automaticamente (o bot opera com dinheiro real quando configurado).
+version: 2
+updates:
+  # Dependências Python (requirements.txt)
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+
+  # Actions do GitHub usadas em .github/workflows/
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"

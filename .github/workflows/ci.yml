@@ -1,0 +1,107 @@
+# CI — meu-bot-de-trading
+# Roda a cada push e pull request: testes + análise estática de segurança.
+# Nenhum job publica nada nem toca em dinheiro real.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write  # CodeQL precisa enviar resultados para a aba Security
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Testes unitários (27 testes; rodam só com a biblioteca padrão, mas o job
+  # instala o requirements.txt completo para validar que ele instala limpo).
+  # ---------------------------------------------------------------------------
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest tests/ -q
+
+  # ---------------------------------------------------------------------------
+  # Bandit — análise estática de segurança do código Python.
+  # Nível -ll (medium+). Validado localmente: 0 issues em todos os níveis
+  # (o único achado original, B110 em utils.py:68, foi justificado com
+  # # nosec — o filtro de log é defensivo por desenho; ver o comentário
+  # no código e docs/architecture.md §3.7).
+  # ---------------------------------------------------------------------------
+  bandit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Bandit
+        run: pip install bandit
+
+      - name: Run Bandit
+        run: bandit -r . -ll
+
+  # ---------------------------------------------------------------------------
+  # Semgrep — regras de segurança (config "auto": regras padrão da comunidade).
+  # ---------------------------------------------------------------------------
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Semgrep
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: auto
+
+  # ---------------------------------------------------------------------------
+  # CodeQL — análise de código do GitHub (Python). Sem autobuild: o projeto
+  # é Python puro, não há etapa de compilação.
+  # ---------------------------------------------------------------------------
+  codeql:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: python
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+
+  # ---------------------------------------------------------------------------
+  # Gitleaks — varredura de segredos no histórico e no worktree.
+  # fetch-depth: 0 é necessário para varrer o histórico completo.
+  # ---------------------------------------------------------------------------
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (histórico completo)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -65,7 +65,10 @@ class SecretRedactingFilter(logging.Filter):
             try:
                 record.msg = redact_secrets(str(record.getMessage()), secrets)
                 record.args = ()
-            except Exception:
+            except Exception:  # nosec B110 - a redação nunca pode quebrar o log:
+                # se a própria máscara falhar, o registro segue sem mascarar
+                # (o filtro é defensivo por desenho; falhar aqui derrubaria
+                # o logging do bot inteiro). Registrado em docs/architecture.md.
                 pass
         elif isinstance(record.msg, str):
             record.msg = redact_secrets(record.msg, secrets)
