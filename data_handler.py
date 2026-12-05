@@ -1,30 +1,159 @@
+"""Busca de dados históricos e preparação de entrada para o modelo LSTM.
+
+Compatibilidade com o modelo treinado (não alterar sem retreinar):
+- O modelo ``lstm_model_advanced.h5`` foi treinado com EXATAMENTE 3 features,
+  nesta ordem: ``[close, atr, ema_20]``. A primeira camada LSTM do arquivo
+  salvo tem kernel de shape (3, 256), o que comprova 3 features de entrada.
+  Versões anteriores deste arquivo alimentavam apenas [close, atr] (2
+  features) — o que quebraria ``model.predict`` com erro de shape.
+- O ATR aqui é a média móvel do range (high - low). Não é o ATR "clássico"
+  de Wilder (que usa o fechamento anterior). A definição foi mantida
+  deliberadamente idêntica à do treinamento: mudar a definição das features
+  sem retreinar o modelo degradaria as previsões. Se um dia o ATR for
+  corrigido para a definição clássica, o modelo DEVE ser retreinado
+  (ver ``train.py``).
+- O scaler (MinMaxScaler) é ajustado apenas nas ÚLTIMAS ``lookback``
+  linhas a cada inferência (``df.tail(lookback)``) — exatamente como o
+  treino ajusta um scaler por janela de 90 candles em ``train.py``.
+  Ajustar o scaler no histórico inteiro antes de recortar criaria uma
+  divergência treino/inferência (train/serve skew). A inversão usa um
+  array dummy com a previsão na coluna do preço (coluna 0).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
 import ccxt
-import pandas as pd
 import numpy as np
+import pandas as pd
 from sklearn.preprocessing import MinMaxScaler
 
-def fetch_historical_data(symbol, timeframe, lookback, ema_period, volatility_lookback):
-    limit = lookback + ema_period + 50
+logger = logging.getLogger("trading_bot.data")
+
+# Features na ordem exata esperada pelo modelo treinado. NÃO reordenar.
+FEATURE_COLUMNS = ["close", "atr", "ema_20"]
+N_FEATURES = len(FEATURE_COLUMNS)
+
+
+def _public_exchange() -> ccxt.binance:
+    """Cliente público (sem chaves) apenas para dados de mercado."""
+    return ccxt.binance({"enableRateLimit": True})
+
+
+def fetch_historical_data(
+    symbol: str,
+    timeframe: str,
+    lookback: int,
+    ema_period: int,
+    volatility_lookback: int,
+    exchange: Optional[ccxt.binance] = None,
+    limit: Optional[int] = None,
+) -> Optional[pd.DataFrame]:
+    """Busca candles e calcula indicadores. Retorna DataFrame ou None.
+
+    Args:
+        exchange: conexão CCXT reutilizada quando fornecida (evita criar um
+            cliente novo a cada chamada). Se None, usa um cliente público.
+        limit: número de candles a buscar. Padrão: lookback + ema_period + 50
+            (suficiente para inferência). Treinamento usa um valor maior.
+    Retorna None se os dados forem insuficientes ou a busca falhar (sem
+    retry: o chamador decide como reagir — em geral, tenta no próximo ciclo).
+    """
+    if limit is None:
+        limit = lookback + ema_period + 50
+    client = exchange if exchange is not None else _public_exchange()
     try:
-        exchange = ccxt.binance({'enableRateLimit': True})
-        ohlcv = exchange.fetch_ohlcv(symbol, timeframe=timeframe, limit=limit)
-        df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
-        
-        # Indicadores
-        df['range'] = df['high'] - df['low']
-        df['atr'] = df['range'].rolling(window=volatility_lookback, min_periods=1).mean()
-        df['ema_20'] = df['close'].ewm(span=ema_period, adjust=False).mean()
-        
-        return df.dropna()
-    except Exception as e:
-        print(f"❌ Erro DataHandler: {e}")
+        ohlcv = client.fetch_ohlcv(symbol, timeframe=timeframe, limit=limit)
+    except (ccxt.NetworkError, ccxt.ExchangeError) as exc:
+        logger.error("Erro ao buscar OHLCV de %s (%s): %s", symbol, timeframe, exc)
         return None
 
-def prepare_input_data(df, lookback):
-    # IMPORTANTE: O modelo espera 2 colunas: [close, atr]
-    features = df[['close', 'atr']].values
+    if not ohlcv:
+        logger.error("A exchange não retornou candles para %s (%s).", symbol, timeframe)
+        return None
+
+    df = pd.DataFrame(
+        ohlcv, columns=["timestamp", "open", "high", "low", "close", "volume"]
+    )
+    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
+
+    # Indicadores (definições idênticas às do treinamento — ver docstring).
+    df["range"] = df["high"] - df["low"]
+    df["atr"] = df["range"].rolling(window=volatility_lookback, min_periods=1).mean()
+    df["ema_20"] = df["close"].ewm(span=ema_period, adjust=False).mean()
+
+    df = df.dropna()
+    if len(df) < lookback:
+        logger.error(
+            "Dados insuficientes: %d candles após limpeza, necessário %d.",
+            len(df),
+            lookback,
+        )
+        return None
+    return df
+
+
+def prepare_input_data(
+    df: pd.DataFrame, lookback: int
+) -> tuple[np.ndarray, MinMaxScaler]:
+    """Prepara a janela de entrada do modelo: shape (1, lookback, 3).
+
+    Features: [close, atr, ema_20], na ordem de FEATURE_COLUMNS.
+    O scaler é ajustado APENAS nas últimas ``lookback`` linhas — o mesmo
+    procedimento do treino (``train.py`` ajusta um scaler por janela de 90
+    candles). Ajustar o scaler no DataFrame inteiro antes de recortar
+    mudaria a distribuição vista pelo modelo (train/serve skew).
+    Levanta ValueError se houver linhas insuficientes ou colunas ausentes.
+    """
+    missing = [col for col in FEATURE_COLUMNS if col not in df.columns]
+    if missing:
+        raise ValueError(f"Colunas ausentes no DataFrame: {missing}.")
+    if len(df) < lookback:
+        raise ValueError(
+            f"DataFrame com {len(df)} linhas, mas lookback={lookback} exige "
+            f"pelo menos {lookback} linhas."
+        )
+    window = df[FEATURE_COLUMNS].tail(lookback).values
     scaler = MinMaxScaler()
-    scaled_data = scaler.fit_transform(features)
-    
-    X_input = scaled_data[-lookback:].reshape(1, lookback, 2)
-    return X_input, scaler
+    scaled_window = scaler.fit_transform(window)
+    x_input = scaled_window.reshape(1, lookback, N_FEATURES)
+    return x_input, scaler
+
+
+def inverse_transform_price(scaler: MinMaxScaler, scaled_price: float) -> float:
+    """Desfaz a escala de um preço previsto (coluna 0 = close).
+
+    O scaler foi ajustado sobre [close, atr, ema_20]; o valor previsto entra
+    na coluna 0 e as demais colunas recebem 0 (são irrelevantes para o
+    preço — apenas a coluna 0 é lida de volta).
+    """
+    dummy = np.zeros((1, N_FEATURES))
+    dummy[0, 0] = scaled_price
+    unscaled = scaler.inverse_transform(dummy)
+    return float(unscaled[0, 0])
+
+
+def build_training_dataset(
+    df: pd.DataFrame, lookback: int, horizon: int = 1
+) -> tuple[np.ndarray, np.ndarray]:
+    """Monta janelas (X, y) para treinamento a partir do DataFrame completo.
+
+    X: janelas de ``lookback`` candles com as 3 features.
+    y: preço de fechamento ``horizon`` candle(s) à frente (valor bruto,
+    sem escala — o scaler é aplicado pelo chamador, ver ``train.py``).
+    """
+    values = df[FEATURE_COLUMNS].values
+    closes = df["close"].values
+    x_windows: list[np.ndarray] = []
+    y_targets: list[float] = []
+    for i in range(lookback, len(values) - horizon + 1):
+        x_windows.append(values[i - lookback : i])
+        y_targets.append(float(closes[i + horizon - 1]))
+    if not x_windows:
+        raise ValueError(
+            f"Dados insuficientes para montar o dataset: {len(values)} linhas, "
+            f"lookback={lookback}, horizon={horizon}."
+        )
+    return np.asarray(x_windows), np.asarray(y_targets)

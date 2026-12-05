@@ -1,3 +1,23 @@
+# Segredos e ambiente local (nunca commitar)
 .env
-__pycache__/
 .venv310/
+.venv/
+venv/
+__pycache__/
+
+# Logs e artefatos gerados em execução
+*.log
+*.pkl
+*.csv
+data/
+
+# Modelos treinados: o .h5 atual (lstm_model_advanced.h5) já está versionado
+# e continua versionado — esta regra só impede que NOVOS arquivos de modelo
+# sejam commitados por acidente. Para remover o rastreamento do arquivo atual
+# (se um dia migrar para Git LFS), use `git rm --cached <arquivo>`.
+*.h5
+
+# Sistema e ferramentas
+.DS_Store
+.pytest_cache/
+*.egg-info/
