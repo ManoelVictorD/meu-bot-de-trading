@@ -2,7 +2,7 @@
 ccxt==4.5.40
 requests==2.32.3
 aiohttp==3.13.3
-urllib3==2.4.0
+urllib3==2.8.0
 python-telegram-bot==20.6
 
 # Inteligência Artificial e Modelos (LSTM/H5)
