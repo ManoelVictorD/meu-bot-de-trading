@@ -8,6 +8,19 @@ releases publicadas; até lá, o histórico é por data (ver commits).
 
 ### Adicionado
 
+- **Métricas Prometheus / Grafana (P3):** `metrics.py` — servidor
+  `/metrics` leve (`prometheus_client==0.26.0`), DESABILITADO por
+  padrão (`METRICS_ENABLED=false`, porta em `METRICS_PORT`, padrão
+  8001 — alinhada ao contrato do stack de observabilidade). Expõe
+  ciclos por resultado, duração do ciclo, instante do último ciclo,
+  preço atual/previsto, sinal, posição, fila pendente,
+  hits/misses do cache-aside e modo simulado (`dry_run`).
+  `CandleCache` ganhou contadores
+  acumulados `hits`/`misses`. Testes em `tests/test_metrics.py`.
+- **SBOM em CI (P3):** job `sbom` no workflow — Trivy gera o SBOM da
+  imagem Docker em CycloneDX (`sbom.cyclonedx.json`) e o publica como
+  artefato do workflow a cada push/PR. Ver
+  `.github/workflows/ci.yml`.
 - **Fila + cache-aside (P1):** `pipeline.py` — fila de ingestão e cache
   de candles com TTL, persistidos em SQLite (`pipeline.sqlite3`, estado
   local), sem dependências novas. A ingestão (busca de candles) e a
@@ -81,6 +94,34 @@ releases publicadas; até lá, o histórico é por data (ver commits).
   artefato, não um segredo — não há reescrita de histórico). Para rodar
   o bot após o clone, execute `python train.py` (treina e registra) ou
   restaure um backup local do `.h5` e aponte `MODEL_FILE` para ele.
+
+### Corrigido
+
+- **CI — job `trivy` (2026-12-05):** a primeira execução falhou no
+  "Set up job" — `aquasecurity/trivy-action@0.36.0` não existe; a tag
+  é `v0.36.0` (com o prefixo `v`). Corrigido para `@v0.36.0`.
+- **Imagem Docker — 59 achados HIGH/CRITICAL do scan Trivy
+  (2026-12-05):** 52 em pacotes Debian da base fixada (openssl,
+  gnutls, perl-base, zlib1g, apt, krb5, pcre2, libcap, libzstd,
+  libpam, gpgv — 7 CRITICAL, 45 HIGH) e 7 em `setuptools`/`wheel`
+  da imagem/venv. Corrigido com `apt-get upgrade` no stage final do
+  `Dockerfile`, atualização de `setuptools`/`wheel` da base e os pins
+  `setuptools==84.2.1` / `wheel==0.48.0` no `requirements.txt`.
+  Scan local de `requirements.txt` e `trivy config` do `Dockerfile`:
+  0 achados; o scan da imagem é validado pelo job `trivy` do CI.
+- **Imagem Docker — falso positivo setuptools 70.3.0 / CVE-2025-47273
+  (2026-12-06):** após a correção acima restou 1 achado HIGH. A
+  investigação (ver `AUDIT-FIX-REPORT.md`, seção P1) provou que nenhum
+  setuptools 70.3.0 existe na imagem: base, venv e `/usr/local` têm
+  84.2.1 (confirmado com `pip list` e `find /` dentro da imagem
+  real, e reproduzido localmente com `trivy rootfs`). A origem é o
+  SBOM do pip (`pip/_vendor/bom.cdx.json`, CycloneDX), que lista o
+  setuptools 70.3.0 como dependência de build do próprio pip — o
+  Trivy o interpreta como pacote instalado, mas não há código
+  setuptools 70.3.0 na imagem (nem diretório em `pip/_vendor`, nem
+  dist-info). Corrigido removendo o `bom.cdx.json` no `Dockerfile`
+  (builder e stage final) — arquivo só informativo do pip, sem
+  efeito no pip nem no bot (o bot nunca invoca o pip em runtime).
 
 ## [2026-12-05] — Fundação (P0)
 
