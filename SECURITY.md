@@ -97,6 +97,16 @@ qualquer detalhe.
   revisá-los — a redação cobre os segredos conhecidos do ambiente,
   não valores arbitrários que alguém possa ter colado numa mensagem.
 
+### Rede (camadas adicionais 2026-12-06)
+
+- O servidor `/metrics` (Prometheus, desabilitado por padrão) escuta
+  **só em `127.0.0.1`** — nunca em `0.0.0.0`: as métricas não ficam
+  expostas na rede local.
+- As conexões CCXT com a Binance têm `enableRateLimit: True` e
+  timeout explícito de 10 s (`exchange_connector.py`,
+  `data_handler.py`): nenhuma chamada à exchange fica pendurada
+  indefinidamente.
+
 ### Dependências
 
 - As dependências são fixadas em `requirements.txt` e atualizadas via

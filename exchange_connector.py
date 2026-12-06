@@ -58,6 +58,10 @@ def get_binance_conn(*, require_keys: bool = True) -> ccxt.binance:
             "apiKey": api_key,
             "secret": api_secret,
             "enableRateLimit": True,
+            # Timeout explícito de 10 s (camada adicional 2026-12-06):
+            # é o padrão do CCXT, mas agora está declarado — nenhuma
+            # chamada à exchange pode ficar pendurada indefinidamente.
+            "timeout": 10000,
         }
     )
     if testnet:

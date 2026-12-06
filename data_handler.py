@@ -44,7 +44,9 @@ N_FEATURES = len(FEATURE_COLUMNS)
 
 def _public_exchange() -> ccxt.binance:
     """Cliente público (sem chaves) apenas para dados de mercado."""
-    return ccxt.binance({"enableRateLimit": True})
+    # Timeout explícito de 10 s (camada adicional 2026-12-06 — igual
+    # ao get_binance_conn): padrão do CCXT, agora declarado.
+    return ccxt.binance({"enableRateLimit": True, "timeout": 10000})
 
 
 def ohlcv_to_dataframe(

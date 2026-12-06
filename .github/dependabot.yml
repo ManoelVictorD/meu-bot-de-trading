@@ -22,3 +22,13 @@ updates:
     labels:
       - "dependencies"
       - "github-actions"
+
+  # Imagem base do Dockerfile (fixada por tag + digest)
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "docker"

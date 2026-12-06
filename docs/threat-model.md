@@ -187,3 +187,19 @@ Telegram; **fluxos** 1–6 do §3; e as ameaças STRIDE do §4 como ameaças
 anexadas a cada elemento (S1/I1 no `.env`, T1/A4 no MLflow, E1 na
 Binance, D1/D2 no Bot). O arquivo deste documento é a fonte da verdade;
 o diagrama é só visualização.
+
+## 9. Camadas adicionais — 2026-12-06
+
+- **pip-audit bloqueante no CI** (qualquer vuln conhecida no
+  `requirements.txt`; o pip-audit não tem filtro por severidade).
+- **CodeQL security-extended** (além do Semgrep).
+- **Dependabot docker** (imagem base fixada por digest).
+- **Dependency review** em PRs (falha em HIGH/CRITICAL) e **OSSF
+  Scorecard** semanal (`.github/workflows/`).
+- **`/metrics` só em localhost** (`metrics.py`: `addr="127.0.0.1"`;
+  antes o `prometheus_client` escutava em `0.0.0.0` por padrão).
+- **Timeout CCXT explícito de 10 s** (`exchange_connector.py`,
+  `data_handler.py`) com `enableRateLimit: True`.
+- **Rate limiting de API / CORS / headers HTTP**: não se aplicam —
+  o bot não expõe servidor HTTP público (só o `/metrics` local,
+  desabilitado por padrão) nem API cross-origin.

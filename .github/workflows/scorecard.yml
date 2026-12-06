@@ -1,0 +1,38 @@
+# OSSF Scorecard — meu-bot-de-trading
+#
+# Roda 1x por semana + sob demanda (workflow_dispatch): avalia a
+# postura de segurança do repositório (branch protection, pinning de
+# actions, code review, etc.) e publica o resultado na aba Security
+# (SARIF). Camada adicional 2026-12-06. NÃO roda em push/PR — não
+# bloqueia o CI nem atrasa merges; é leitura/avaliação, não muda
+# nada no repositório.
+name: Scorecard
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # segundas, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  id-token: write
+  actions: read
+
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run Scorecard analysis
+        uses: ossf/scorecard-action@v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: results.sarif

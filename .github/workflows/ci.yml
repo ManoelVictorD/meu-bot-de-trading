@@ -88,6 +88,9 @@ jobs:
         uses: github/codeql-action/init@v4
         with:
           languages: python
+          # Queries estendidas (camada adicional 2026-12-06): cobre
+          # mais padrões que o conjunto padrão, sem remover o Semgrep.
+          queries: security-extended
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -108,6 +111,32 @@ jobs:
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ---------------------------------------------------------------------------
+  # pip-audit — auditoria de vulnerabilidades das dependências Python.
+  # Bloqueante em qualquer vulnerabilidade conhecida no requirements.txt.
+  # O pip-audit (2.x) NÃO tem filtro por severidade (--severity/--fail-on
+  # não existem — verificado em 2026-12-06), por isso o portão é
+  # qualquer vuln, MAIS estrito que a baseline (HIGH/CRITICAL). Camada
+  # adicional 2026-12-06: o Trivy já cobria a imagem Docker; o
+  # pip-audit cobre o requirements.txt direto, sem precisar do build.
+  # ---------------------------------------------------------------------------
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install pip-audit
+        run: pip install pip-audit
+
+      - name: Audit requirements.txt
+        run: pip-audit -r requirements.txt --desc
 
   # ---------------------------------------------------------------------------
   # Trivy — varredura de vulnerabilidades da imagem Docker (ver Dockerfile).

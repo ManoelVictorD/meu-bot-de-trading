@@ -144,7 +144,11 @@ def start_metrics_server(port: int = 8001) -> Optional[int]:
         import prometheus_client
 
         _metrics, registry = _build_metrics(prometheus_client)
-        start_http_server(port, registry=registry)
+        # Bind SÓ em localhost (camada adicional 2026-12-06): o
+        # start_http_server do prometheus_client escuta em 0.0.0.0 por
+        # padrão — o /metrics ficaria exposto na rede local. O servidor
+        # continua acessível em http://localhost:<porta>/metrics.
+        start_http_server(port, addr="127.0.0.1", registry=registry)
     except OSError as exc:
         logger.warning("Não foi possível abrir /metrics na porta %d: %s", port, exc)
         _metrics = None
