@@ -234,3 +234,5 @@ Este software é para fins educacionais e de pesquisa. O mercado de criptoativos
 ---
 
 Desenvolvido por **Manoel Victor Duarte** — Transformação Digital e IA Aplicada.
+
+<!-- Branch protection só-status-checks ativada em 2026-12-06 (decisão 6, camadas adicionais de segurança). -->
