@@ -8,6 +8,19 @@ releases publicadas; até lá, o histórico é por data (ver commits).
 
 ### Adicionado
 
+- **Métricas Prometheus / Grafana (P3):** `metrics.py` — servidor
+  `/metrics` leve (`prometheus_client==0.26.0`), DESABILITADO por
+  padrão (`METRICS_ENABLED=false`, porta em `METRICS_PORT`, padrão
+  8001 — alinhada ao contrato do stack de observabilidade). Expõe
+  ciclos por resultado, duração do ciclo, instante do último ciclo,
+  preço atual/previsto, sinal, posição, fila pendente,
+  hits/misses do cache-aside e modo simulado (`dry_run`).
+  `CandleCache` ganhou contadores
+  acumulados `hits`/`misses`. Testes em `tests/test_metrics.py`.
+- **SBOM em CI (P3):** job `sbom` no workflow — Trivy gera o SBOM da
+  imagem Docker em CycloneDX (`sbom.cyclonedx.json`) e o publica como
+  artefato do workflow a cada push/PR. Ver
+  `.github/workflows/ci.yml`.
 - **Fila + cache-aside (P1):** `pipeline.py` — fila de ingestão e cache
   de candles com TTL, persistidos em SQLite (`pipeline.sqlite3`, estado
   local), sem dependências novas. A ingestão (busca de candles) e a

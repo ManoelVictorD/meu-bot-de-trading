@@ -28,6 +28,11 @@ scipy==1.15.3
 python-dotenv==1.0.1
 pytz==2025.2
 
+# Observabilidade: /metrics Prometheus (ver metrics.py). Servidor HTTP
+# leve, DESABILITADO por padrão (METRICS_ENABLED=false) — só é usado
+# quando o operador habilita explicitamente, para o Grafana.
+prometheus_client==0.26.0
+
 # Auxiliares de Performance e Sistema
 certifi==2026.11.20
 # setuptools/wheel fixados: a imagem base traz setuptools 65.5.0 e wheel

@@ -108,6 +108,7 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
 | Orquestrador | `bot_trading.py` | Loop principal, ciclo de decisão, estado da posição, shutdown limpo |
 | Dados | `data_handler.py` | Busca de candles, indicadores, preparação da entrada do modelo |
 | Pipeline | `pipeline.py` | Fila de ingestão + cache-aside de candles (SQLite, TTL) |
+| Métricas | `metrics.py` | Servidor `/metrics` Prometheus (desabilitado por padrão) |
 | Modelo | `model.py` | Definição da LSTM, validação de shapes e carregamento por arquivo (legado) |
 | Registro | `model_registry.py` | Resolução da origem do modelo e registro/carregamento via MLflow |
 | Tempo | `time_utils.py` | Disciplina de tempo: UTC em ms, sem datetime naive |
@@ -282,7 +283,11 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
   (`MODEL_URI` > `MODEL_FILE` existente > `champion`), carregamento do
   registro e publicação (params/métricas/alias) — com um MLflow falso,
   sem TensorFlow.
-- **68 testes, todos passando** (`pytest`, 2026-12-05). `strategy`,
+- `tests/test_metrics.py`: `/metrics` — subida do servidor e conteúdo
+  do endpoint, mapeamento do sinal, delta dos contadores de cache e
+  no-ops com o servidor desabilitado (com `importorskip` do
+  `prometheus_client`).
+- **76 testes, todos passando** (`pytest`, 2026-12-06). `strategy`,
   `utils`, `time_utils`, `pipeline` e `model_registry` rodam só com a
   biblioteca padrão — não importam dependências pesadas por desenho, e
   o CI não precisa instalar o TensorFlow para testar a lógica de decisão
@@ -341,6 +346,31 @@ global — para serem testáveis sem dependências pesadas. O que toca rede
   no registro e aponta o alias `champion` para ela.
 - O `mlflow` é importado de forma preguiçosa (dentro das funções):
   quem não treina nem carrega modelo não paga o import.
+
+### 3.13 `metrics.py` — /metrics Prometheus (P3)
+
+- **Desabilitado por padrão** (`METRICS_ENABLED=false`): o bot não muda
+  de comportamento sem opt-in explícito no `.env`. Com
+  `METRICS_ENABLED=true`, sobe um servidor HTTP leve
+  (`prometheus_client.start_http_server`) em `METRICS_PORT` (padrão
+  8001) e expõe `http://localhost:8001/metrics` — sem autenticação,
+  por isso só rede local (nunca exponha a porta publicamente).
+- Métricas (`trading_bot_*`): `cycles_total{result="ok"|"error"}`,
+  `cycle_duration_seconds`, `last_cycle_timestamp_seconds` (para o
+  Grafana detectar bot parado: `time() - ...`), `current_price_usd`,
+  `predicted_price_usd`, `signal` (BUY=1, HOLD=0, SELL=-1),
+  `position_open` (0/1), `queue_pending`, `cache_hits_total` /
+  `cache_misses_total`.
+- O `prometheus_client` é importado de forma preguiçosa e as funções de
+  atualização viram no-ops sem o servidor — o loop nunca paga o custo
+  de métricas desabilitadas, e o bot segue operando se a biblioteca
+  faltar ou a porta estiver ocupada (só um aviso em log). Registry
+  dedicado por subida (não o global): uma nova tentativa após falha
+  não esbarra em "Duplicated timeseries".
+- `CandleCache` expõe contadores acumulados `hits`/`misses`
+  (lidos por `metrics.set_pipeline`, que soma só o delta aos
+  Counters do Prometheus). O `bot_trading.py` atualiza preço, sinal,
+  posição, fila e cache a cada ciclo e registra ok/erro com a duração.
 
 ### 3.12 `time_utils.py` — disciplina de tempo (P1)
 
@@ -421,7 +451,8 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
   Binance; valores inválidos levantam `ValueError` nas funções puras.
 - **Análise estática e varredura no CI.** Bandit, Semgrep, CodeQL,
   Gitleaks e Trivy (imagem Docker) rodam a cada push/PR (ver
-  `.github/workflows/ci.yml`). Ver `SECURITY.md` para o processo de
+  `.github/workflows/ci.yml`). O CI também gera o SBOM da imagem em
+  CycloneDX e o publica como artefato do workflow (job `sbom`). Ver `SECURITY.md` para o processo de
   reporte de vulnerabilidades.
 - **Modelo de ameaça e runbook.** `docs/threat-model.md` (STRIDE,
   kill chains da chave e do modelo) e `docs/runbook-chaves.md`

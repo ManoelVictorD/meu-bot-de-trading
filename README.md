@@ -77,6 +77,7 @@ local do `.h5` antigo pode apontar `MODEL_FILE` para ele (legado).
 ├── model.py              # Arquitetura LSTM e carregamento por arquivo (legado)
 ├── model_registry.py     # Registro/carregamento do modelo via MLflow
 ├── pipeline.py           # Fila de ingestão + cache-aside de candles (SQLite)
+├── metrics.py            # Métricas Prometheus (/metrics) — desabilitado por padrão
 ├── time_utils.py         # Disciplina de tempo: UTC em milissegundos
 ├── telegram_notifier.py  # Alertas de operação via Telegram (opcional)
 ├── train.py              # Retreina, avalia e registra o modelo no MLflow
@@ -96,6 +97,7 @@ local do `.h5` antigo pode apontar `MODEL_FILE` para ele (legado).
     ├── test_utils.py
     ├── test_time_utils.py
     ├── test_pipeline.py
+    ├── test_metrics.py
     └── test_model_registry.py
 ```
 
@@ -172,7 +174,36 @@ uma cópia local (nunca commitar). Ver `train.py` e `model_registry.py`.
 python -m pytest tests/ -q
 ```
 
-### 6. Docker
+### 6. Métricas (Prometheus/Grafana)
+
+Desabilitado por padrão — o bot não muda de comportamento sem opt-in:
+
+```bash
+# no .env:
+METRICS_ENABLED=true
+METRICS_PORT=8001
+```
+
+Com isso o bot expõe `http://localhost:8001/metrics` (sem autenticação —
+só rede local, nunca exponha a porta publicamente). Métricas
+(`trading_bot_*`): ciclos por resultado (`ok`/`error`), duração do
+ciclo, instante do último ciclo (no Grafana, `time() -
+trading_bot_last_cycle_timestamp_seconds` mostra há quanto tempo o bot
+não cicla), preço atual e previsto, sinal (`BUY=1`, `HOLD=0`,
+`SELL=-1`), posição aberta (0/1), snapshots pendentes na fila e
+hits/misses do cache-aside e modo simulado (`dry_run`: 1 = testnet,
+0 = dinheiro real). Exemplo de `scrape_config` do Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: trading-bot
+    static_configs:
+      - targets: ["localhost:8001"]
+```
+
+Ver `metrics.py` para a lista completa.
+
+### 7. Docker
 
 ```bash
 docker build -t meu-bot-de-trading .
@@ -193,7 +224,7 @@ não-root) e não contém segredos nem o modelo — o `.env` entra por
 - Ordens são validadas contra os limites mínimos do par (quantidade e valor mínimo) antes do envio.
 - O modelo é carregado do registro do MLflow com a arquitetura validada na abertura — divergências de shape falham rápido, com mensagem clara. Modelos só vêm do treino local (registro em `mlflow.db`); o bot nunca baixa modelo de origem externa.
 - Modelo de ameaça (STRIDE + kill chains) em `docs/threat-model.md`; runbook das chaves — criação sem saque, whitelist de IP, rotação a cada 90 dias, kill-switch e resposta a incidente — em `docs/runbook-chaves.md`.
-- CI: Bandit, Semgrep, CodeQL, Gitleaks (histórico completo) e Trivy (imagem Docker) a cada push/PR.
+- CI: Bandit, Semgrep, CodeQL, Gitleaks (histórico completo) e Trivy (imagem Docker) a cada push/PR. O CI também gera o SBOM da imagem em CycloneDX (`sbom.cyclonedx.json`) e o publica como artefato do workflow.
 - Todo timestamp é UTC em milissegundos (ver `time_utils.py`) — sem datetime naive, sem horário local, sem confusão entre segundos e ms.
 
 ## ⚠️ Disclaimer

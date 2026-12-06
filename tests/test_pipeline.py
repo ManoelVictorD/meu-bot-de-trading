@@ -91,6 +91,14 @@ class TestCandleCache:
         assert cache.get_or_fetch("BTC/USDT|15m|160", lambda: [], ttl_seconds=60) is None
         assert cache.get("BTC/USDT|15m|160", ttl_seconds=60) is None
 
+    def test_contadores_de_hits_e_misses(self, cache):
+        assert (cache.hits, cache.misses) == (0, 0)
+        cache.get("BTC/USDT|15m|160", ttl_seconds=60)  # miss
+        cache.put("BTC/USDT|15m|160", OHLCV, fetched_at_ms=1_000_000)
+        cache.get("BTC/USDT|15m|160", ttl_seconds=60, now=1_030_000)  # hit
+        cache.get("BTC/USDT|15m|160", ttl_seconds=60, now=1_061_000)  # expirado = miss
+        assert (cache.hits, cache.misses) == (1, 2)
+
     def test_get_or_fetch_rejeita_timestamp_em_segundos(self, cache):
         def fetch_fn():
             return [[1_796_473_800, 1.0, 1.0, 1.0, 1.0, 1.0]]  # segundos, não ms
