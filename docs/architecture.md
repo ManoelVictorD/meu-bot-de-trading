@@ -428,6 +428,16 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
   (criação sem saque, whitelist de IP, rotação a cada 90 dias,
   kill-switch, resposta a incidente). A chave é a joia da coroa —
   os dois documentos são parte da arquitetura, não apêndice.
+- **Imagem Docker endurecida.** A base é fixada por tag e digest, mas
+  um digest envelhece: o scan Trivy da imagem (2026-12-05) encontrou
+  59 achados HIGH/CRITICAL — 52 em pacotes Debian da base
+  (openssl, gnutls, perl-base, zlib1g, apt, krb5, pcre2 etc., todos
+  com correção no bookworm-security) e 7 em `setuptools`/`wheel`
+  (a base traz 65.5.0/0.45.1). Por isso o stage final do `Dockerfile`
+  roda `apt-get upgrade` e atualiza `setuptools`/`wheel` da base, e
+  o `requirements.txt` fixa `setuptools==84.2.1` e `wheel==0.48.0`
+  (o venv). Lição registrada: pin de digest não dispensa atualizar
+  a base — o scan de imagem é o que prova isso a cada push.
 - **Limite honesto:** o fail-open de `validate_order` (ordem enviada
   sem validação de mínimo quando os limites não carregam) é um risco
   conhecido e documentado — a exchange rejeitaria a ordem, mas o bot

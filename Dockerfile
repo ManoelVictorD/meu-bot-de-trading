@@ -11,7 +11,10 @@
 # Notas de segurança:
 # - Base fixada por tag E digest (python:3.11.13-slim-bookworm): builds
 #   reproduzíveis; um digest diferente falha em vez de trocar a base
-#   silenciosamente.
+#   silenciosamente. Como o digest envelhece, o stage final roda
+#   `apt-get upgrade` (security updates do bookworm) e atualiza
+#   setuptools/wheel da base — sem isso o scan Trivy falha (ver
+#   AUDIT-FIX-REPORT.md, seção P1).
 # - O bot roda como usuário não-root (`bot`, uid 10001).
 # - Nenhum segredo vai para a imagem: .env, mlruns/ e o SQLite do pipeline
 #   estão no .dockerignore; as chaves entram por --env-file em runtime.
@@ -36,7 +39,7 @@ RUN apt-get update \
 
 COPY requirements.txt .
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --upgrade pip \
+    && /opt/venv/bin/pip install --upgrade pip setuptools wheel \
     && /opt/venv/bin/pip install -r requirements.txt
 
 # ---------------------------------------------------------------------------
@@ -49,6 +52,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
+
+# Atualiza os pacotes Debian da base (a imagem fixada por digest traz
+# versões com CVEs HIGH/CRITICAL já corrigidos no bookworm-security:
+# openssl, gnutls, perl-base, zlib1g, apt, krb5, pcre2 etc.) e as cópias
+# de setuptools/wheel da imagem base (/usr/local — 65.5.0/0.45.1, com
+# CVEs HIGH). O venv copiado do builder já vem corrigido pelo pin em
+# requirements.txt. Tudo como root, antes do USER bot.
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --upgrade setuptools wheel
 
 # Usuário não-root (uid fixo, sem shell de login).
 RUN groupadd --system --gid 10001 bot \

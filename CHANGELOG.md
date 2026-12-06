@@ -82,6 +82,21 @@ releases publicadas; até lá, o histórico é por data (ver commits).
   o bot após o clone, execute `python train.py` (treina e registra) ou
   restaure um backup local do `.h5` e aponte `MODEL_FILE` para ele.
 
+### Corrigido
+
+- **CI — job `trivy` (2026-12-05):** a primeira execução falhou no
+  "Set up job" — `aquasecurity/trivy-action@0.36.0` não existe; a tag
+  é `v0.36.0` (com o prefixo `v`). Corrigido para `@v0.36.0`.
+- **Imagem Docker — 59 achados HIGH/CRITICAL do scan Trivy
+  (2026-12-05):** 52 em pacotes Debian da base fixada (openssl,
+  gnutls, perl-base, zlib1g, apt, krb5, pcre2, libcap, libzstd,
+  libpam, gpgv — 7 CRITICAL, 45 HIGH) e 7 em `setuptools`/`wheel`
+  da imagem/venv. Corrigido com `apt-get upgrade` no stage final do
+  `Dockerfile`, atualização de `setuptools`/`wheel` da base e os pins
+  `setuptools==84.2.1` / `wheel==0.48.0` no `requirements.txt`.
+  Scan local de `requirements.txt` e `trivy config` do `Dockerfile`:
+  0 achados; o scan da imagem é validado pelo job `trivy` do CI.
+
 ## [2026-12-05] — Fundação (P0)
 
 - CI (GitHub Actions): testes, Bandit, Semgrep, CodeQL, Gitleaks
