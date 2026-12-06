@@ -18,10 +18,10 @@ e, neste projeto, uma falha pode significar perda de dinheiro real.
 
 Em vez disso, use o fluxo privado do GitHub:
 
-1. Acesse a aba **Security** do repositório
-   (`ManoelVictorD/meu-bot-de-trading`).
-2. Clique em **Report a vulnerability** (GitHub Security Advisories).
-3. Descreva a vulnerabilidade com o máximo de detalhe: onde está, como
+1. Abra um advisory privado em
+   `https://github.com/ManoelVictorD/meu-bot-de-trading/security/advisories/new`
+   (ou, no repositório, aba **Security** → **Report a vulnerability**).
+2. Descreva a vulnerabilidade com o máximo de detalhe: onde está, como
    reproduzir, qual o impacto (ex.: vazamento de chave, execução de
    ordem indevida, bypass do DRY_RUN) e, se souber, uma sugestão de
    correção.

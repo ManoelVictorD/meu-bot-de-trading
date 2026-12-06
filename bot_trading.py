@@ -40,6 +40,7 @@ from data_handler import (
 from exchange_connector import (
     cancel_order,
     execute_limit_order,
+    fetch_open_orders,
     fetch_order_status,
     get_binance_conn,
     get_market_limits,
@@ -130,6 +131,21 @@ def _order_fill_price(exchange, order_id: str, symbol: str) -> Optional[float]:
     except Exception as exc:  # noqa: BLE001 - apenas leitura de status
         logger.warning("Não foi possível ler o preço da ordem %s: %s", order_id, exc)
         return None
+
+
+def _ordem_aberta_existente(exchange, symbol: str, side: str) -> Optional[dict]:
+    """Devolve a primeira ordem aberta do par e lado, se houver.
+
+    Reconciliação antes de enviar (A22, pente fino final 2026-12-06):
+    se uma ordem nossa já está aberta na exchange — o envio anterior
+    pode ter falhado por rede DEPOIS de aceito — ela é adotada em vez
+    de enviar uma duplicada. Se a consulta falhar, ``fetch_open_orders``
+    devolve [] e o fluxo segue como antes (sem reconciliar).
+    """
+    for ordem in fetch_open_orders(exchange, symbol):
+        if str(ordem.get("side", "")).lower() == side:
+            return ordem
+    return None
 
 
 def _warn_thin_margin(exchange, quantity: float, current_price: float) -> None:
@@ -345,17 +361,41 @@ def run() -> None:
                     )
                     notifier.trade_opened("BUY (simulado)", SYMBOL, quantity, current_price)
                 else:
-                    order = execute_limit_order(exchange, SYMBOL, "buy", quantity, current_price)
-                    if order is None:
-                        notifier.error(f"Falha ao enviar ordem de compra {SYMBOL}.")
-                    else:
+                    # Reconciliação (A22): se uma compra nossa já está
+                    # aberta na exchange, adota ela em vez de enviar
+                    # uma duplicada (o envio anterior pode ter falhado
+                    # por rede depois de aceito).
+                    existente = _ordem_aberta_existente(exchange, SYMBOL, "buy")
+                    if existente is not None:
+                        logger.warning(
+                            "Compra de %s já aberta na exchange (id=%s): "
+                            "adotando em vez de enviar outra.",
+                            SYMBOL,
+                            existente.get("id"),
+                        )
                         position = Position(
-                            entry_price=current_price,
-                            quantity=quantity,
-                            order_id=str(order.get("id")),
+                            entry_price=float(
+                                existente.get("price") or current_price
+                            ),
+                            quantity=float(
+                                existente.get("amount") or quantity
+                            ),
+                            order_id=str(existente.get("id")),
                             state="pending_buy",
                         )
                         _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
+                    else:
+                        order = execute_limit_order(exchange, SYMBOL, "buy", quantity, current_price)
+                        if order is None:
+                            notifier.error(f"Falha ao enviar ordem de compra {SYMBOL}.")
+                        else:
+                            position = Position(
+                                entry_price=current_price,
+                                quantity=quantity,
+                                order_id=str(order.get("id")),
+                                state="pending_buy",
+                            )
+                            _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
 
             # 4c. Encerramento de posição ----------------------------------
             elif position.is_open:
@@ -370,15 +410,30 @@ def run() -> None:
                         notifier.trade_closed(reason + " (simulado)", SYMBOL, position.quantity, current_price, pnl_pct)
                         position = Position()
                     else:
-                        order = execute_limit_order(
-                            exchange, SYMBOL, "sell", position.quantity, current_price
-                        )
-                        if order is None:
-                            notifier.error(f"Falha ao enviar ordem de venda {SYMBOL} ({reason}).")
-                        else:
-                            position.order_id = str(order.get("id"))
+                        # Reconciliação (A22): se uma venda nossa já
+                        # está aberta na exchange, adota ela em vez de
+                        # enviar uma duplicada (mesmo caso da compra).
+                        existente = _ordem_aberta_existente(exchange, SYMBOL, "sell")
+                        if existente is not None:
+                            logger.warning(
+                                "Venda de %s já aberta na exchange (id=%s): "
+                                "adotando em vez de enviar outra.",
+                                SYMBOL,
+                                existente.get("id"),
+                            )
+                            position.order_id = str(existente.get("id"))
                             position.state = "pending_sell"
                             _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
+                        else:
+                            order = execute_limit_order(
+                                exchange, SYMBOL, "sell", position.quantity, current_price
+                            )
+                            if order is None:
+                                notifier.error(f"Falha ao enviar ordem de venda {SYMBOL} ({reason}).")
+                            else:
+                                position.order_id = str(order.get("id"))
+                                position.state = "pending_sell"
+                                _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
 
             consecutive_errors = 0
             metrics.record_cycle_ok(time.monotonic() - cycle_start)

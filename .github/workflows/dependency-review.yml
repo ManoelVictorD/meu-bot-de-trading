@@ -9,12 +9,13 @@ name: Dependency Review
 on:
   pull_request:
 
-permissions:
-  contents: read
+# Permissões mínimas no job (A23, pente fino final 2026-12-06).
 
 jobs:
   dependency-review:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Dependency Review

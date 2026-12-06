@@ -7,9 +7,14 @@ on:
   push:
   pull_request:
 
-permissions:
-  contents: read
-  security-events: write  # CodeQL precisa enviar resultados para a aba Security
+# Permissões mínimas por job (A23, pente fino final 2026-12-06): o
+# GITHUB_TOKEN de cada job só tem o que o job usa — nada de
+# top-level com ``security-events: write`` para todos. Só o job
+# ``codeql`` precisa escrever em security-events (upload do SARIF);
+# os demais leem o conteúdo (checkout) e, no ``sbom``, publicam o
+# artefato (o upload-artifact funciona com ``contents: read``).
+# O Semgrep NÃO faz upload de SARIF (só portão de CI), por isso não
+# precisa de ``security-events: write``.
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -21,6 +26,8 @@ jobs:
   # ---------------------------------------------------------------------------
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -45,6 +52,8 @@ jobs:
   # ---------------------------------------------------------------------------
   bandit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -65,6 +74,8 @@ jobs:
   # ---------------------------------------------------------------------------
   semgrep:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -80,6 +91,9 @@ jobs:
   # ---------------------------------------------------------------------------
   codeql:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write  # CodeQL precisa enviar resultados para a aba Security
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -101,6 +115,8 @@ jobs:
   # ---------------------------------------------------------------------------
   gitleaks:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout (histórico completo)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -123,6 +139,8 @@ jobs:
   # ---------------------------------------------------------------------------
   pip-audit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -153,6 +171,8 @@ jobs:
   # ---------------------------------------------------------------------------
   trivy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -180,6 +200,8 @@ jobs:
   # ---------------------------------------------------------------------------
   sbom:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

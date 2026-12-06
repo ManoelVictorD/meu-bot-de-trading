@@ -22,7 +22,7 @@
 | A2 | Fundos da conta Binance (spot BTC/USDT) | **Crítico.** Perda financeira direta; o capital padrão é pequeno, mas a chave não sabe disso. |
 | A3 | Token do bot do Telegram + `TELEGRAM_CHAT_ID` | Alto. Permite enviar mensagens como o bot (alertas falsos, phishing do operador) e ler o chat. |
 | A4 | Modelo LSTM registrado (`lstm-btc-usdt`, MLflow local) | Médio. Um modelo trocado gera sinais errados (operações ruins) — envenenamento de modelo. |
-| A5 | Estado da posição (em memória) + logs (`bot.log`) | Médio. Logs podem vazar chaves se a redação falhar; a posição perdida no restart pode deixar ordem órfã. |
+| A5 | Estado da posição (em memória) + logs (`bot.log`) | Médio. Logs podem vazar chaves se a redação falhar; a posição perdida no restart pode deixar ordem órfã — mitigada em parte pela reconciliação de ordens abertas antes de enviar (ver §10): ordens ABERTAS órfãs são adotadas em vez de duplicadas, mas uma posição PREENCHIDA e desconhecida (BTC em carteira sem registro) continua sem reconciliação no restart. |
 | A6 | Código-fonte e histórico do Git | Médio. Vazamento de chave no histórico compromete a chave para sempre (é preciso revogar, não apagar). |
 
 Fora de escopo: a segurança da própria Binance, do Telegram e do GitHub
@@ -97,7 +97,7 @@ Fronteiras de confiança: (a) processo do bot ↔ Binance (TLS + chave);
 | T1 | Modelo LSTM trocado no registro local → sinais errados | Registro local (`./mlruns`) com permissão do usuário; `load_model` valida input/output `(90,3)→1`; treino novo exige rodar `train.py` localmente. Não há assinatura do modelo (aceito — ver §6). | Médio — quem escreve em `mlruns/` troca o modelo. |
 | T2 | Candles adulterados em trânsito (MITM) → sinal errado | TLS da CCXT (Certifi); sem HTTP puro em lugar nenhum. | Baixo. |
 | T3 | Fila SQLite adulterada → janela de features falsa | SQLite local, permissão do usuário; a fila só é lida pelo próprio processo. | Baixo. |
-| T4 | Dependência comprometida (supply chain) | Versões fixadas em `requirements.txt`; Dependabot; Trivy no CI (imagem); Bandit/Semgrep/CodeQL no CI. | Médio — não há hash-pinning (`pip hash-checking`) nem SBOM publicado ainda. |
+| T4 | Dependência comprometida (supply chain) | Versões fixadas em `requirements.txt`; Dependabot; Trivy no CI (imagem); Bandit/Semgrep/CodeQL no CI; SBOM CycloneDX gerado como artefato do CI (job `sbom`). | Médio — não há hash-pinning (`pip hash-checking`). |
 
 ### 4.3 Repudiation (negação)
 
@@ -160,7 +160,7 @@ atacante escreve em mlruns/ (acesso local) ou treino com dados ruins
 | # | Risco aceito | Por quê |
 |---|---|---|
 | RA-1 | Sem assinatura/verificação criptográfica do modelo registrado | O registro é local, no disco do operador; assinar adicionaria complexidade sem ameaça realista hoje. Reavaliar se o tracking for remoto. |
-| RA-2 | Sem hash-pinning das dependências nem SBOM publicado | Versões fixadas + Dependabot + Trivy cobrem o essencial; hash-pinning é P2. |
+| RA-2 | Sem hash-pinning das dependências (o SBOM agora é gerado como artefato do CI, job `sbom`) | Versões fixadas + Dependabot + Trivy + SBOM cobrem o essencial; hash-pinning é P2. |
 | RA-3 | Sem supervisor externo (systemd) do processo | O bot é operado manualmente; o alerta de 5 erros consecutivos cobre a detecção. |
 | RA-4 | Chave visível nas variáveis de ambiente do processo | Padrão do ecossistema Python; a máquina é pessoal. |
 | RA-5 | Fail-open em `validate_order` (ordem enviada sem validação de mínimo quando os limites não carregam) | Documentado em `docs/architecture.md` §4.3; a exchange rejeitaria a ordem. |
@@ -203,3 +203,47 @@ o diagrama é só visualização.
 - **Rate limiting de API / CORS / headers HTTP**: não se aplicam —
   o bot não expõe servidor HTTP público (só o `/metrics` local,
   desabilitado por padrão) nem API cross-origin.
+
+## 10. Pente fino final — 2026-12-06
+
+Verificação contra a baseline v2.1 completa (A1–A28 + B1–B13
+pertinentes + §3) e correções aplicadas:
+
+- **Reconciliação de ordens antes de enviar (A22)**:
+  `exchange_connector.fetch_open_orders` + `bot_trading.
+  _ordem_aberta_existente` — antes de enviar uma compra ou venda
+  real (não-DRY_RUN), o bot verifica se já existe uma ordem aberta
+  do mesmo par e lado e a adota em vez de duplicar (o envio anterior
+  pode ter falhado por rede depois de aceito). Se a consulta falhar,
+  o fluxo segue como antes. Testes em
+  `tests/test_exchange_connector.py`. **Restante:** a posição
+  PREENCHIDA e desconhecida após um restart (BTC em carteira sem
+  registro em memória) continua sem reconciliação — exige posição
+  persistida + reconciliação na inicialização (ver A5).
+- **Permissões mínimas do CI (A23)**: `security-events: write` só
+  no job `codeql`; demais jobs com `contents: read` (e o
+  `scorecard.yml` com as quatro permissões no job `analysis`).
+  O upload-sarif do Scorecard subiu de CodeQL Action v3 para v4.
+- **Secret scanning (A5)**: padrões de provedor + push protection
+  ativos; padrões não-provedor e validity checks NÃO puderam ser
+  ligados pela API (o PATCH retorna 200 mas não aplica — é ajuste
+  de interface, em Settings → Code security, 1 min por repo).
+- **Scorecard (A18)**: após o re-disparo, restam por desenho
+  `Fuzzing` (sem infra de fuzzing), `CIIBestPractices` (cadastro
+  manual), `CodeReview` (conflita com a branch protection
+  só-status-checks, decisão 6) e `PinnedDependencies/pipCommand`
+  (hash-pinning de pip — fora do escopo da baseline, que cobre
+  Actions). O `SecurityPolicyID` (nota 4: o `SECURITY.md` existia
+  mas não trazia link para o canal de reporte) foi corrigido com
+  o link direto para os advisories — o re-disparo deve zerar o
+  alerta.
+- **Semgrep (A19)**: é portão de CI sem upload de SARIF; a
+  evidência SARIF vem do CodeQL security-extended.
+- **Backup (B12)**: o `mlflow.db`, o `mlruns/` e o
+  `pipeline.sqlite3` são estado local do bot — faça backup com o
+  bot parado (cópia dos arquivos) e restaure copiando de volta;
+  se o estado se perder, o caminho de volta é retreinar
+  (`train.py`) e deixar a fila/caches se reconstruírem sozinhos.
+- **Monitoramento (A28)**: alerta no Telegram após 5 erros
+  consecutivos + gauge de último ciclo no `/metrics` local
+  (quando habilitado). Não há APM nem uptime externo.

@@ -193,6 +193,24 @@ def fetch_order_status(exchange: ccxt.binance, order_id: str, symbol: str) -> Op
         return None
 
 
+def fetch_open_orders(exchange: ccxt.binance, symbol: str) -> list[dict[str, Any]]:
+    """Lista as ordens ABERTAS do par, ou [] em caso de falha.
+
+    Usado para reconciliar antes de enviar uma ordem nova (ver
+    ``bot_trading._ordem_aberta_existente``): se o envio anterior
+    falhou por erro de rede DEPOIS da exchange aceitar a ordem, ela
+    já está aberta — enviar outra duplicaria a posição. Uma falha
+    nesta consulta NÃO bloqueia a operação: o chamador segue o fluxo
+    normal (o risco residual é o mesmo de antes da reconciliação).
+    """
+    try:
+        orders = exchange.fetch_open_orders(symbol)
+        return [o for o in (orders or []) if isinstance(o, dict)]
+    except (ccxt.NetworkError, ccxt.ExchangeError) as exc:
+        logger.warning("Não foi possível listar ordens abertas de %s: %s", symbol, exc)
+        return []
+
+
 def cancel_order(exchange: ccxt.binance, order_id: str, symbol: str) -> bool:
     """Cancela uma ordem aberta. Retorna True se cancelada (ou já inexistente)."""
     try:

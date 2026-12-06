@@ -13,15 +13,18 @@ on:
     - cron: "0 6 * * 1" # segundas, 06:00 UTC
   workflow_dispatch:
 
-permissions:
-  contents: read
-  security-events: write
-  id-token: write
-  actions: read
+# Permissões mínimas no job (A23, pente fino final 2026-12-06): as
+# quatro permissões que antes eram top-level vivem agora no job
+# ``analysis`` (o único que existe) — mesmo conjunto, escopo menor.
 
 jobs:
   analysis:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -33,6 +36,6 @@ jobs:
           results_format: sarif
           publish_results: true
       - name: Upload SARIF to code scanning
-        uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: results.sarif
