@@ -3,7 +3,7 @@ ccxt==4.5.40
 requests==2.33.0
 aiohttp==3.14.5
 urllib3==2.8.0
-python-telegram-bot==20.6
+python-telegram-bot==22.8
 
 # Inteligência Artificial e Modelos (LSTM/H5)
 # keras 3.16.0 (2026-12-06): corrige os 13 alertas do Dependabot do
