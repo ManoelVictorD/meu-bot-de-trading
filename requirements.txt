@@ -25,11 +25,22 @@ mlflow==3.18.0
 # Processamento de Dados e Indicadores
 pandas==2.3.2
 scipy==1.15.3
-python-dotenv==1.0.1
-pytz==2025.2
+python-dotenv==1.2.2
+pytz==2026.6
+
+# Observabilidade: /metrics Prometheus (ver metrics.py). Servidor HTTP
+# leve, DESABILITADO por padrão (METRICS_ENABLED=false) — só é usado
+# quando o operador habilita explicitamente, para o Grafana.
+prometheus_client==0.26.0
 
 # Auxiliares de Performance e Sistema
 certifi==2026.11.20
+# setuptools/wheel fixados: a imagem base traz setuptools 65.5.0 e wheel
+# 0.45.1 (vários CVEs HIGH, ex. CVE-2025-47273 e CVE-2026-24049), e o
+# venv herda cópias antigas do ensurepip. O pin aqui corrige o venv; o
+# Dockerfile atualiza ainda as cópias da imagem base (ver Dockerfile).
+setuptools==84.2.1
+wheel==0.48.0
 # cryptography fica na série 50.x (não 51.x): o mlflow 3.18.0 exige
 # cryptography<51. A 50.0.2 corrige os 3 CVEs HIGH da 46.0.5.
 cryptography==50.0.2

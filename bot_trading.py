@@ -27,9 +27,11 @@ from __future__ import annotations
 import logging
 import signal
 import threading
+import time
 from dataclasses import dataclass
 from typing import Optional
 
+import metrics
 from data_handler import (
     inverse_transform_price,
     ohlcv_to_dataframe,
@@ -78,6 +80,11 @@ VOLATILITY_LOOKBACK = get_env_int("VOLATILITY_LOOKBACK", 20)
 # Fila + cache-aside (pipeline): SQLite local, estado — nunca commitado.
 PIPELINE_DB_PATH = get_env_str("PIPELINE_DB_PATH", "pipeline.sqlite3")
 CANDLE_CACHE_TTL_SECONDS = get_env_int("CANDLE_CACHE_TTL_SECONDS", 90)
+# Métricas Prometheus (/metrics): DESABILITADAS por padrão — o bot não
+# muda de comportamento sem METRICS_ENABLED=true (ver metrics.py).
+# Quando habilitadas, sobem em http://localhost:METRICS_PORT/metrics.
+METRICS_ENABLED = get_env_bool("METRICS_ENABLED", False)
+METRICS_PORT = get_env_int("METRICS_PORT", 8001)
 TRADING_CAPITAL_BRL = get_env_float("TRADING_CAPITAL_BRL", 100.0)
 RISK_PER_TRADE = get_env_float("RISK_PER_TRADE", 0.01)
 STOP_LOSS_PCT = get_env_float("STOP_LOSS_PCT", 0.015)
@@ -173,6 +180,9 @@ def run() -> None:
 
     if DRY_RUN:
         logger.info("DRY_RUN ativado: nenhuma ordem real será enviada.")
+    if METRICS_ENABLED:
+        metrics.start_metrics_server(METRICS_PORT)
+        metrics.set_dry_run(DRY_RUN)
     logger.info(
         "Bot iniciado | %s %s | capital R$ %.2f | risco %.2f%% | stop %.2f%% | alvo %.2f%%",
         SYMBOL,
@@ -208,6 +218,7 @@ def run() -> None:
         )
 
     while not _stop_event.is_set():
+        cycle_start = time.monotonic()
         try:
             # 1. Câmbio e dados -------------------------------------------
             # Ingestão desacoplada da inferência (pipeline.py): a ingestão
@@ -270,6 +281,14 @@ def run() -> None:
                 ema_recent,
                 signal_value,
                 position.state or "sem posição",
+            )
+            # Métricas (no-op quando /metrics está desabilitado).
+            metrics.set_market(current_price, target_price, signal_value)
+            metrics.set_position(position.is_open)
+            metrics.set_pipeline(
+                ingestion_queue.pending_count(),
+                candle_cache.hits,
+                candle_cache.misses,
             )
 
             # 4a. Acompanhar ordem pendente (compra ou venda) --------------
@@ -362,9 +381,11 @@ def run() -> None:
                             _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
 
             consecutive_errors = 0
+            metrics.record_cycle_ok(time.monotonic() - cycle_start)
 
         except Exception as exc:  # noqa: BLE001 - o loop não pode morrer por erro transitório
             consecutive_errors += 1
+            metrics.record_cycle_error(time.monotonic() - cycle_start)
             logger.exception("Erro no ciclo #%d: %s", consecutive_errors, exc)
             if consecutive_errors >= 5:
                 notifier.error(f"{consecutive_errors} erros consecutivos no loop. Último: {exc}")
