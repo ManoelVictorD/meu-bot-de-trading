@@ -6,6 +6,16 @@ releases publicadas; até lá, o histórico é por data (ver commits).
 
 ## [Unreleased]
 
+### Corrigido
+
+- **Segurança P0 — keras 3.11.3 → 3.16.0:** corrige os 13 alertas do
+  Dependabot do keras (7 HIGH de desserialização insegura / path
+  traversal no carregamento de modelos + 5 medium + 1 low). O
+  `tensorflow` continua em 2.20.0: o pin dele é só `keras>=3.10.0`
+  (sem teto) — o keras 3.16.0 instala e roda junto com o TF 2.20.0,
+  validado com a suíte de testes do repo. As 7 exceções do keras no
+  `.trivyignore` foram removidas (o risco não existe mais).
+
 ### Adicionado
 
 - **Métricas Prometheus / Grafana (P3):** `metrics.py` — servidor
@@ -61,12 +71,11 @@ releases publicadas; até lá, o histórico é por data (ver commits).
   3.14.5 (12 CVEs), `certifi` 2025.4.26 → 2026.11.20 (1 CRITICAL),
   `cryptography` 46.0.5 → 50.0.2 (3 CVEs; fica na série 50.x porque
   o `mlflow` 3.18.0 exige `cryptography<51`), `urllib3` 2.4.0 → 2.8.0
-  (6 CVEs). `keras` fica em 3.11.3 (companheiro do `tensorflow`
-  2.20.0): seus 7 CVEs HIGH só somem com o `tensorflow` 2.22.0 —
-  bump que precisa de testes antes (decisão pendente do usuário).
-  Enquanto isso, os 7 CVEs estão no `.trivyignore` com justificativa
-  (o bot só carrega modelos do registro local, `compile=False`) e
-  saem quando o `tensorflow` subir.
+  (6 CVEs). O `keras` foi para 3.16.0 em 2026-12-06 (P0 — ver
+  "Corrigido" acima); antes ficava em 3.11.3 com os 7 CVEs HIGH no
+  `.trivyignore` (a hipótese era que subir o keras exigia o
+  `tensorflow` 2.22.0 — o pin do TF 2.20.0 é só `keras>=3.10.0`,
+  sem teto, então não exigia).
 - `data_handler.py`: a conversão OHLCV → DataFrame virou
   `ohlcv_to_dataframe()` (única fonte, usada pela busca direta e pelo
   caminho com cache/fila); timestamps validados como ms UTC.

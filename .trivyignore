@@ -5,25 +5,8 @@
 # condição de saída for atendida, remova a linha e deixe o CI voltar a
 # cobrir o CVE.
 #
-# keras 3.11.3 — 7 CVEs HIGH (desserialização insegura / path traversal no
-# carregamento de arquivos de modelo: CVE-2025-12060, CVE-2026-0897,
-# CVE-2026-11816, CVE-2026-12481, CVE-2026-12484, CVE-2026-1462,
-# CVE-2026-1669). Corrigidos a partir do keras 3.12.0.
-# POR QUE IGNORADO: o keras 3.11.3 é o companheiro do tensorflow 2.20.0
-# (fixado). Subir o keras exige subir o tensorflow para 2.22.0 — e esse
-# bump precisa de testes antes (decisão pendente do usuário; ver
-# CHANGELOG.md e o Dependabot). Não há fix dentro da série 3.11.x.
-# POR QUE O RISCO É ACEITÁVEL: o bot só carrega modelos do registro
-# local do MLflow (treino próprio, `compile=False`) ou de um arquivo
-# local indicado pelo operador — nunca desserializa modelo de origem
-# externa/não confiável. A superfície do CVE (carregar .h5/.keras
-# malicioso) não é alcançável no uso normal do bot.
-# SAÍDA: quando o tensorflow for para 2.22.0 (com o keras novo),
-# remover estas 7 linhas.
-CVE-2025-12060
-CVE-2026-0897
-CVE-2026-11816
-CVE-2026-12481
-CVE-2026-12484
-CVE-2026-1462
-CVE-2026-1669
+# keras 3.11.3 — REMOVIDO em 2026-12-06 (P0): o keras foi para 3.16.0 e
+# os 7 CVEs HIGH (CVE-2025-12060, CVE-2026-0897, CVE-2026-11816,
+# CVE-2026-12481, CVE-2026-12484, CVE-2026-1462, CVE-2026-1669) sumiram
+# — as 7 linhas de exceção foram apagadas junto com o risco.
+

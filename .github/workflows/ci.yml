@@ -117,8 +117,10 @@ jobs:
   # Validado localmente em 2026-12-05: `trivy config` no Dockerfile = 0
   # misconfigurações; `trivy fs` no requirements.txt encontrou 29 achados
   # (aiohttp/certifi/cryptography/urllib3 corrigidos por bumps, keras
-  # 3.11.3 excepcionado no .trivyignore — ver CHANGELOG). O build da imagem
-  # em si só é validado aqui, no CI (não há Docker na VM de desenvolvimento).
+  # 3.11.3 excepcionado no .trivyignore — ver CHANGELOG). Em 2026-12-06
+  # o keras foi para 3.16.0 (P0 — 7 HIGH corrigidos) e as exceções do
+  # .trivyignore foram removidas. O build da imagem em si só é validado
+  # aqui, no CI (não há Docker na VM de desenvolvimento).
   # ---------------------------------------------------------------------------
   trivy:
     runs-on: ubuntu-latest

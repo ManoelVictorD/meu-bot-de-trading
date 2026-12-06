@@ -6,14 +6,16 @@ urllib3==2.8.0
 python-telegram-bot==20.6
 
 # Inteligência Artificial e Modelos (LSTM/H5)
-# keras fica em 3.11.3 (companheiro do tensorflow 2.20.0): subir o keras
-# exige subir o tensorflow para 2.22.0 — decisão pendente do usuário (o
-# bump do tensorflow precisa de testes antes). Os 7 CVEs HIGH do keras
-# 3.11.3 (desserialização/path traversal no carregamento de modelos)
-# estão no .trivyignore com justificativa: o bot só carrega modelos do
-# registro local (treino próprio, compile=False) — ver .trivyignore.
+# keras 3.16.0 (2026-12-06): corrige os 13 alertas do Dependabot do
+# keras 3.11.3 (7 HIGH de desserialização/path traversal + 5 medium +
+# 1 low — GHSA-5gwj, GHSA-v2w2, GHSA-hqp4, GHSA-mgx6, GHSA-4f3f,
+# GHSA-3m4q, GHSA-hjqc e outros; o medium GHSA-74m6 exige >= 3.15.0).
+# O tensorflow 2.20.0 NÃO trava o keras: o pin dele é só
+# ``keras>=3.10.0`` (sem teto) — o keras 3.16.0 instala e roda junto
+# com o TF 2.20.0 (validado: testes do repo verdes com essa dupla).
+# NÃO é preciso subir o tensorflow para 2.22.0 por causa do keras.
 tensorflow==2.20.0
-keras==3.11.3
+keras==3.16.0
 h5py==3.16.0
 numpy==2.2.5
 scikit-learn==1.7.2
