@@ -96,6 +96,19 @@ releases publicadas; até lá, o histórico é por data (ver commits).
   `setuptools==84.2.1` / `wheel==0.48.0` no `requirements.txt`.
   Scan local de `requirements.txt` e `trivy config` do `Dockerfile`:
   0 achados; o scan da imagem é validado pelo job `trivy` do CI.
+- **Imagem Docker — falso positivo setuptools 70.3.0 / CVE-2025-47273
+  (2026-12-06):** após a correção acima restou 1 achado HIGH. A
+  investigação (ver `AUDIT-FIX-REPORT.md`, seção P1) provou que nenhum
+  setuptools 70.3.0 existe na imagem: base, venv e `/usr/local` têm
+  84.2.1 (confirmado com `pip list` e `find /` dentro da imagem
+  real, e reproduzido localmente com `trivy rootfs`). A origem é o
+  SBOM do pip (`pip/_vendor/bom.cdx.json`, CycloneDX), que lista o
+  setuptools 70.3.0 como dependência de build do próprio pip — o
+  Trivy o interpreta como pacote instalado, mas não há código
+  setuptools 70.3.0 na imagem (nem diretório em `pip/_vendor`, nem
+  dist-info). Corrigido removendo o `bom.cdx.json` no `Dockerfile`
+  (builder e stage final) — arquivo só informativo do pip, sem
+  efeito no pip nem no bot (o bot nunca invoca o pip em runtime).
 
 ## [2026-12-05] — Fundação (P0)
 

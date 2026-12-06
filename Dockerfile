@@ -16,6 +16,11 @@
 #   setuptools/wheel da base — sem isso o scan Trivy falha (ver
 #   AUDIT-FIX-REPORT.md, seção P1).
 # - O bot roda como usuário não-root (`bot`, uid 10001).
+# - O SBOM do pip (`pip/_vendor/bom.cdx.json`) é removido no build: o
+#   pip 26.x lista ali o setuptools 70.3.0 (dependência de build do
+#   próprio pip) e o Trivy o interpreta como pacote instalado — falso
+#   positivo CVE-2025-47273. Nenhum setuptools 70.3.0 existe na imagem
+#   (venv e base têm 84.2.1); o arquivo é só metadado do pip.
 # - Nenhum segredo vai para a imagem: .env, mlruns/ e o SQLite do pipeline
 #   estão no .dockerignore; as chaves entram por --env-file em runtime.
 # - A imagem é grande (~2 GB, por causa do TensorFlow) — é o custo da
@@ -38,9 +43,17 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
+# Remove o SBOM do pip (`pip/_vendor/bom.cdx.json`, CycloneDX): o pip
+# 26.x lista ali o setuptools 70.3.0 (dependência de build do próprio
+# pip), e o Trivy interpreta esse SBOM como pacotes instalados —
+# falso positivo CVE-2025-47273 (nenhum setuptools 70.3.0 existe na
+# imagem: o venv e a base têm 84.2.1, verificado no CI e localmente).
+# O arquivo é só metadado informativo do pip; removê-lo não afeta o
+# pip nem o bot (o bot nunca invoca o pip em runtime).
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --upgrade pip setuptools wheel \
-    && /opt/venv/bin/pip install -r requirements.txt
+    && /opt/venv/bin/pip install -r requirements.txt \
+    && rm -f /opt/venv/lib/python3.11/site-packages/pip/_vendor/bom.cdx.json
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime: só o venv pronto + o código do bot.
@@ -58,11 +71,14 @@ WORKDIR /app
 # openssl, gnutls, perl-base, zlib1g, apt, krb5, pcre2 etc.) e as cópias
 # de setuptools/wheel da imagem base (/usr/local — 65.5.0/0.45.1, com
 # CVEs HIGH). O venv copiado do builder já vem corrigido pelo pin em
-# requirements.txt. Tudo como root, antes do USER bot.
+# requirements.txt. Remove ainda o SBOM do pip da base (`bom.cdx.json`,
+# ver comentário no stage builder — o pip 24.0 da base não o tem, é
+# prevenção para bases futuras). Tudo como root, antes do USER bot.
 RUN apt-get update \
     && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade setuptools wheel
+    && pip install --no-cache-dir --upgrade setuptools wheel \
+    && rm -f /usr/local/lib/python3.11/site-packages/pip/_vendor/bom.cdx.json
 
 # Usuário não-root (uid fixo, sem shell de login).
 RUN groupadd --system --gid 10001 bot \

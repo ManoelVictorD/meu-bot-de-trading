@@ -129,14 +129,6 @@ jobs:
       - name: Build image
         run: docker build -t meu-bot-de-trading:ci .
 
-      # DEBUG TEMPORÁRIO (2026-12-06): o scan achou setuptools 70.3.0
-      # (CVE-2025-47273) mas nem a base, nem o venv, nem /usr/local têm
-      # essa versão (ambos têm 84.2.1). Localiza a cópia na imagem real
-      # antes de decidir o fix. REMOVER após localizar.
-      - name: Debug setuptools na imagem
-        run: |
-          docker run --rm --user root meu-bot-de-trading:ci sh -c 'echo "== dist-infos/eggs/wheels de setuptools =="; find / -name "setuptools-*.dist-info" -o -name "setuptools-*.egg-info" -o -name "setuptools-*.whl" 2>/dev/null; echo "== venv pip =="; /opt/venv/bin/pip list 2>/dev/null | grep -iE "setuptools|wheel|^pip "; echo "== base pip =="; /usr/local/bin/pip list 2>/dev/null | grep -iE "setuptools|wheel|^pip "'
-
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:

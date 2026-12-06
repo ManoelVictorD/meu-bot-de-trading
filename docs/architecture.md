@@ -438,6 +438,14 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
   o `requirements.txt` fixa `setuptools==84.2.1` e `wheel==0.48.0`
   (o venv). Lição registrada: pin de digest não dispensa atualizar
   a base — o scan de imagem é o que prova isso a cada push.
+- **Falso positivo conhecido do Trivy.** O SBOM do pip
+  (`pip/_vendor/bom.cdx.json`, CycloneDX) lista o setuptools 70.3.0
+  como dependência de build do próprio pip, e o Trivy o interpreta
+  como pacote instalado (CVE-2025-47273) — mas não há código
+  setuptools 70.3.0 na imagem (venv e base têm 84.2.1; verificado
+  com `pip list` e `find /` dentro da imagem real e reproduzido
+  localmente com `trivy rootfs`). Por isso o `Dockerfile` remove o
+  `bom.cdx.json` no build (é só metadado informativo do pip).
 - **Limite honesto:** o fail-open de `validate_order` (ordem enviada
   sem validação de mínimo quando os limites não carregam) é um risco
   conhecido e documentado — a exchange rejeitaria a ordem, mas o bot
