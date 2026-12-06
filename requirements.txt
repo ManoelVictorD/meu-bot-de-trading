@@ -1,6 +1,6 @@
 # Conexão com Corretoras e APIs
 ccxt==4.5.40
-requests==2.33.0
+requests==2.34.2
 aiohttp==3.14.5
 urllib3==2.8.0
 python-telegram-bot==20.6
