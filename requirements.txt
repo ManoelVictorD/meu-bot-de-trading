@@ -26,7 +26,7 @@ mlflow==3.18.0
 pandas==2.3.2
 scipy==1.15.3
 python-dotenv==1.2.2
-pytz==2025.2
+pytz==2026.6
 
 # Observabilidade: /metrics Prometheus (ver metrics.py). Servidor HTTP
 # leve, DESABILITADO por padrão (METRICS_ENABLED=false) — só é usado
