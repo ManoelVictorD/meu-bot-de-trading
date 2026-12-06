@@ -104,6 +104,11 @@ class CandleCache:
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
+        # Contadores acumulados de hits/misses, lidos por ``metrics.py``
+        # (``set_pipeline``) para o ``/metrics`` — só contagem, sem
+        # efeito no comportamento do cache.
+        self.hits = 0
+        self.misses = 0
 
     def get(
         self, key: str, ttl_seconds: float, now: int | None = None
@@ -114,12 +119,15 @@ class CandleCache:
             (key,),
         ).fetchone()
         if row is None:
+            self.misses += 1
             return None
         payload, fetched_at_ms = row
         if is_expired(fetched_at_ms, ttl_seconds, now=now):
             logger.debug("Cache expirado para %s (TTL %.0fs).", key, ttl_seconds)
+            self.misses += 1
             return None
         logger.debug("Cache hit para %s.", key)
+        self.hits += 1
         return json.loads(payload)
 
     def put(
