@@ -14,7 +14,7 @@ python-telegram-bot==20.6
 # registro local (treino próprio, compile=False) — ver .trivyignore.
 tensorflow==2.20.0
 keras==3.11.3
-h5py==3.14.0
+h5py==3.16.0
 numpy==2.2.5
 scikit-learn==1.7.2
 joblib==1.5.2
