@@ -14,7 +14,11 @@ on:
 # os demais leem o conteúdo (checkout) e, no ``sbom``, publicam o
 # artefato (o upload-artifact funciona com ``contents: read``).
 # O Semgrep NÃO faz upload de SARIF (só portão de CI), por isso não
-# precisa de ``security-events: write``.
+# precisa de ``security-events: write``. O top-level fica VAZIO
+# (deny-by-default): um job futuro sem permissões declaradas não
+# herda nada — e o Scorecard pontua 10 com top-level restritivo +
+# permissões por job (antes: 8, "no topLevel permission defined").
+permissions: {}
 
 jobs:
   # ---------------------------------------------------------------------------

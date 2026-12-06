@@ -16,6 +16,9 @@ on:
 # Permissões mínimas no job (A23, pente fino final 2026-12-06): as
 # quatro permissões que antes eram top-level vivem agora no job
 # ``analysis`` (o único que existe) — mesmo conjunto, escopo menor.
+# O top-level fica VAZIO (deny-by-default): o Scorecard pontua 10
+# com top-level restritivo + permissões por job.
+permissions: {}
 
 jobs:
   analysis:

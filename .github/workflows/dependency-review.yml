@@ -10,6 +10,9 @@ on:
   pull_request:
 
 # Permissões mínimas no job (A23, pente fino final 2026-12-06).
+# O top-level fica VAZIO (deny-by-default): o Scorecard pontua 10
+# com top-level restritivo + permissões por job.
+permissions: {}
 
 jobs:
   dependency-review:
