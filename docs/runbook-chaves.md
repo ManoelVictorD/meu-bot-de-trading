@@ -2,7 +2,7 @@
 
 > Procedimentos operacionais para as chaves de API do bot. Leia isto
 > ANTES de criar a primeira chave. O modelo de ameaça completo está em
-> `docs/threat-model.md` (KC-1: chave vazada → abuso → drenagem).
+> `docs/THREAT-MODEL.md` (KC-1: chave vazada → abuso → drenagem).
 >
 > **Regras de ouro (não negociáveis):**
 > 1. A chave NUNCA tem permissão de saque (**sem retirada**).

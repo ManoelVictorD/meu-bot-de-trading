@@ -88,7 +88,7 @@ local do `.h5` antigo pode apontar `MODEL_FILE` para ele (legado).
 ├── .env.example          # Modelo de configuração (copie para .env)
 ├── docs/
 │   ├── architecture.md   # Arquitetura (método em 4 passos)
-│   ├── threat-model.md   # Modelo de ameaça (STRIDE, kill chains)
+│   ├── THREAT-MODEL.md   # Modelo de ameaça (STRIDE, kill chains)
 │   └── runbook-chaves.md # Runbook das chaves (rotação, kill-switch)
 ├── CONTRIBUTING.md       # Como contribuir
 ├── CHANGELOG.md          # Histórico de mudanças
@@ -223,7 +223,7 @@ não-root) e não contém segredos nem o modelo — o `.env` entra por
 - Testnet e DRY_RUN são os padrões: dinheiro real exige opt-in explícito.
 - Ordens são validadas contra os limites mínimos do par (quantidade e valor mínimo) antes do envio.
 - O modelo é carregado do registro do MLflow com a arquitetura validada na abertura — divergências de shape falham rápido, com mensagem clara. Modelos só vêm do treino local (registro em `mlflow.db`); o bot nunca baixa modelo de origem externa.
-- Modelo de ameaça (STRIDE + kill chains) em `docs/threat-model.md`; runbook das chaves — criação sem saque, whitelist de IP, rotação a cada 90 dias, kill-switch e resposta a incidente — em `docs/runbook-chaves.md`.
+- Modelo de ameaça (STRIDE + kill chains) em `docs/THREAT-MODEL.md`; runbook das chaves — criação sem saque, whitelist de IP, rotação a cada 90 dias, kill-switch e resposta a incidente — em `docs/runbook-chaves.md`.
 - CI: Bandit, Semgrep, CodeQL, Gitleaks (histórico completo) e Trivy (imagem Docker) a cada push/PR. O CI também gera o SBOM da imagem em CycloneDX (`sbom.cyclonedx.json`) e o publica como artefato do workflow.
 - Todo timestamp é UTC em milissegundos (ver `time_utils.py`) — sem datetime naive, sem horário local, sem confusão entre segundos e ms.
 

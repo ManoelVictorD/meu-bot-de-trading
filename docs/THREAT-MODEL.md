@@ -291,3 +291,13 @@ pertinentes + §3) e correções aplicadas:
   `persist-credentials: false`) corrigido; `archived-uses`
   (semgrep-action) corrigido pela migração acima. Após as
   correções, nova execução: 0 achados.
+- **Acompanhamento 2026-12-07 (mesmo dia)**: o primeiro push deixou o
+  CI vermelho em 2 jobs — `test` (o pip recusa instalar
+  `requirements.lock` + `requirements-ci.txt` num só comando, pois
+  fixam versões diferentes de pacotes compartilhados —
+  `ResolutionImpossible`) e `semgrep` (3 achados
+  `dependabot-missing-cooldown`, um por ecossistema). Correções:
+  instalação dividida em dois comandos `pip install --require-hashes`
+  e `cooldown: default-days: 7` em cada ecossistema do
+  `dependabot.yml`. Links internos que apontavam para o antigo
+  `docs/threat-model.md` foram atualizados para `docs/THREAT-MODEL.md`.

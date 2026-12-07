@@ -454,7 +454,7 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
   `.github/workflows/ci.yml`). O CI também gera o SBOM da imagem em
   CycloneDX e o publica como artefato do workflow (job `sbom`). Ver `SECURITY.md` para o processo de
   reporte de vulnerabilidades.
-- **Modelo de ameaça e runbook.** `docs/threat-model.md` (STRIDE,
+- **Modelo de ameaça e runbook.** `docs/THREAT-MODEL.md` (STRIDE,
   kill chains da chave e do modelo) e `docs/runbook-chaves.md`
   (criação sem saque, whitelist de IP, rotação a cada 90 dias,
   kill-switch, resposta a incidente). A chave é a joia da coroa —
@@ -600,5 +600,5 @@ docker run --rm --env-file .env -v "$PWD/mlruns:/app/mlruns" -v "$PWD/mlflow.db:
 ```
 
 Ver `README.md` para o guia completo, `SECURITY.md` para o reporte de
-vulnerabilidades, `docs/threat-model.md` para o modelo de ameaça e
+vulnerabilidades, `docs/THREAT-MODEL.md` para o modelo de ameaça e
 `docs/runbook-chaves.md` para o runbook das chaves.

@@ -86,7 +86,7 @@ qualquer detalhe.
   mas isso não é verificação de autenticidade: não carregue modelo de
   origem desconhecida, nem aponte `MODEL_URI` para um registro que você
   não controla.
-- Ver o modelo de ameaça (`docs/threat-model.md`, kill chain KC-2:
+- Ver o modelo de ameaça (`docs/THREAT-MODEL.md`, kill chain KC-2:
   modelo envenenado) e o runbook (`docs/runbook-chaves.md`).
 
 ### Logs
@@ -115,7 +115,7 @@ qualquer detalhe.
   projeto — reporte pelo mesmo canal acima.
 - O CI roda Bandit, Semgrep, CodeQL, Gitleaks e Trivy (imagem Docker)
   a cada push/PR (`.github/workflows/ci.yml`).
-- Modelo de ameaça e runbook operacional: `docs/threat-model.md` e
+- Modelo de ameaça e runbook operacional: `docs/THREAT-MODEL.md` e
   `docs/runbook-chaves.md` (criação sem saque, whitelist de IP,
   rotação a cada 90 dias, kill-switch, resposta a incidente).
 

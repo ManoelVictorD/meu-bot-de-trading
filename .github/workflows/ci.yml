@@ -38,13 +38,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Python 3.11
+      - name: Setup Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install --require-hashes -r requirements.lock -r requirements-ci.txt
+        # Dois comandos separados de propósito: requirements.lock e
+        # requirements-ci.txt fixam versões diferentes de pacotes
+        # compartilhados (typing-extensions, requests, packaging) e o
+        # pip recusa instalar os dois arquivos num só comando
+        # (ResolutionImpossible — CI 2026-12-07). Instalados em
+        # sequência, o segundo atualiza só os pacotes compartilhados
+        # para as versões das ferramentas de teste.
+        run: |
+          pip install --require-hashes -r requirements.lock
+          pip install --require-hashes -r requirements-ci.txt
 
       - name: Run tests
         run: python -m pytest tests/ -q
@@ -66,7 +75,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Python 3.11
+      - name: Setup Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
@@ -160,7 +169,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Python 3.11
+      - name: Setup Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
