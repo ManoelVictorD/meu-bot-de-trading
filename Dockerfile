@@ -9,7 +9,7 @@
 #   trivy image --severity HIGH,CRITICAL --ignore-unfixed meu-bot-de-trading
 #
 # Notas de segurança:
-# - Base fixada por tag E digest (python:3.11.13-slim-bookworm): builds
+# - Base fixada por tag E digest (python:3.12.16-slim-bookworm): builds
 #   reproduzíveis; um digest diferente falha em vez de trocar a base
 #   silenciosamente. Como o digest envelhece, o stage final roda
 #   `apt-get upgrade` (security updates do bookworm) e atualiza
@@ -29,7 +29,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1 — builder: instala as dependências num venv isolado.
 # ---------------------------------------------------------------------------
-FROM python:3.11.13-slim-bookworm@sha256:86adf8dbadc3d6e82ee5dd2c74bec2e1c2467cdad47886280501df722372d2e1 AS builder
+FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -42,7 +42,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY requirements.txt requirements.lock .
 # Remove o SBOM do pip (`pip/_vendor/bom.cdx.json`, CycloneDX): o pip
 # 26.x lista ali o setuptools 70.3.0 (dependência de build do próprio
 # pip), e o Trivy interpreta esse SBOM como pacotes instalados —
@@ -51,14 +51,14 @@ COPY requirements.txt .
 # O arquivo é só metadado informativo do pip; removê-lo não afeta o
 # pip nem o bot (o bot nunca invoca o pip em runtime).
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --upgrade pip setuptools wheel \
-    && /opt/venv/bin/pip install -r requirements.txt \
-    && rm -f /opt/venv/lib/python3.11/site-packages/pip/_vendor/bom.cdx.json
+    && /opt/venv/bin/pip install --upgrade pip setuptools==84.2.1 wheel==0.48.0 \
+    && /opt/venv/bin/pip install --require-hashes -r requirements.lock \
+    && rm -f /opt/venv/lib/python3.12/site-packages/pip/_vendor/bom.cdx.json
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime: só o venv pronto + o código do bot.
 # ---------------------------------------------------------------------------
-FROM python:3.11.13-slim-bookworm@sha256:86adf8dbadc3d6e82ee5dd2c74bec2e1c2467cdad47886280501df722372d2e1
+FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -77,8 +77,8 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade setuptools wheel \
-    && rm -f /usr/local/lib/python3.11/site-packages/pip/_vendor/bom.cdx.json
+    && pip install --no-cache-dir --upgrade setuptools==84.2.1 wheel==0.48.0 \
+    && rm -f /usr/local/lib/python3.12/site-packages/pip/_vendor/bom.cdx.json
 
 # Usuário não-root (uid fixo, sem shell de login).
 RUN groupadd --system --gid 10001 bot \

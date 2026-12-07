@@ -16,6 +16,7 @@ Segurança (não negociável neste módulo):
 from __future__ import annotations
 
 import logging
+import math
 import os
 from typing import Any, Optional
 
@@ -110,6 +111,15 @@ def validate_order(exchange: ccxt.binance, symbol: str, quantity: float, price: 
 
     Retorna (True, "") se a ordem é válida, ou (False, motivo) caso contrário.
     """
+    # Teste adversário (A21, 2026-12-07): NaN passa por TODAS as
+    # comparações (``nan <= 0`` é False, ``nan < mínimo`` é False) —
+    # sem este check, uma quantidade NaN (ex.: preço corrompido no
+    # cálculo) seria considerada válida e a ordem seria enviada.
+    if not (math.isfinite(quantity) and math.isfinite(price)):
+        return False, (
+            f"Quantidade/preço deve ser um número finito "
+            f"(recebido qty={quantity}, price={price})."
+        )
     if quantity <= 0:
         return False, f"Quantidade inválida: {quantity} (deve ser > 0)."
     if price <= 0:

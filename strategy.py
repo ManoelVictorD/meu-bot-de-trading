@@ -40,7 +40,21 @@ def get_signal(pred_price: float, current_price: float, ema_recent: float) -> st
     BUY: previsão acima do preço atual e preço acima da EMA 20.
     SELL: previsão abaixo do preço atual e preço abaixo da EMA 20.
     Caso contrário: HOLD.
+
+    Teste adversário (A21, 2026-12-07): preço não finito (NaN ou
+    infinito — ex.: previsão corrompida do modelo) NUNCA vira sinal
+    de operação. NaN já caía em HOLD por acidente (nenhuma comparação
+    casa), mas +inf casava em BUY: a previsão infinita é maior que
+    qualquer preço e o preço atual está acima da EMA. A barreira é
+    explícita aqui, na função que decide comprar/vender — não no
+    chamador, que não valida a saída do modelo.
     """
+    if not (
+        math.isfinite(pred_price)
+        and math.isfinite(current_price)
+        and math.isfinite(ema_recent)
+    ):
+        return HOLD
     if pred_price > current_price and current_price > ema_recent:
         return BUY
     if pred_price < current_price and current_price < ema_recent:
@@ -50,6 +64,8 @@ def get_signal(pred_price: float, current_price: float, ema_recent: float) -> st
 
 def stop_loss_price(entry_price: float, stop_loss_pct: float) -> float:
     """Preço do stop loss (ex.: 1,5% abaixo da entrada)."""
+    if not math.isfinite(entry_price):
+        raise ValueError("Preço de entrada deve ser um número finito.")
     if entry_price <= 0:
         raise ValueError("Preço de entrada deve ser > 0.")
     if not 0 < stop_loss_pct < 1:
@@ -59,6 +75,8 @@ def stop_loss_price(entry_price: float, stop_loss_pct: float) -> float:
 
 def take_profit_price(entry_price: float, take_profit_pct: float) -> float:
     """Preço do take profit (ex.: 3,0% acima da entrada)."""
+    if not math.isfinite(entry_price):
+        raise ValueError("Preço de entrada deve ser um número finito.")
     if entry_price <= 0:
         raise ValueError("Preço de entrada deve ser > 0.")
     if not 0 < take_profit_pct < 1:
@@ -111,6 +129,18 @@ def calculate_quantity(
     calculada for menor que a menor unidade negociável (nesse caso a ordem
     seria rejeitada pela exchange — o chamador deve registrar o motivo).
     """
+    # Teste adversário (A21, 2026-12-07): NaN/inf vindos de .env
+    # (``RISK_PCT=NaN`` passa pelo ``float()``) ou de preço corrompido
+    # são rejeitados aqui com erro claro — antes, o ``math.floor``
+    # levantava ValueError/OverflowError com mensagem críptica.
+    for _nome, _valor in (
+        ("capital_usd", capital_usd),
+        ("risk_pct", risk_pct),
+        ("current_price", current_price),
+        ("stop_loss_pct", stop_loss_pct),
+    ):
+        if not math.isfinite(_valor):
+            raise ValueError(f"{_nome} deve ser um número finito.")
     if capital_usd <= 0:
         raise ValueError("O capital deve ser > 0.")
     if not 0 < risk_pct < 1:
