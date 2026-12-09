@@ -13,8 +13,8 @@
 #   reproduzíveis; um digest diferente falha em vez de trocar a base
 #   silenciosamente. Como o digest envelhece, o stage final roda
 #   `apt-get upgrade` (security updates do bookworm) e atualiza
-#   setuptools/wheel da base — sem isso o scan Trivy falha (ver
-#   AUDIT-FIX-REPORT.md, seção P1).
+#   pip/setuptools/wheel da base por hash (requirements-build.txt) —
+#   sem isso o scan Trivy falha (ver AUDIT-FIX-REPORT.md, seção P1).
 # - O bot roda como usuário não-root (`bot`, uid 10001).
 # - O SBOM do pip (`pip/_vendor/bom.cdx.json`) é removido no build: o
 #   pip 26.x lista ali o setuptools 70.3.0 (dependência de build do
@@ -42,7 +42,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt requirements.lock .
+COPY requirements.txt requirements.lock requirements-build.txt .
 # Remove o SBOM do pip (`pip/_vendor/bom.cdx.json`, CycloneDX): o pip
 # 26.x lista ali o setuptools 70.3.0 (dependência de build do próprio
 # pip), e o Trivy interpreta esse SBOM como pacotes instalados —
@@ -50,8 +50,12 @@ COPY requirements.txt requirements.lock .
 # imagem: o venv e a base têm 84.2.1, verificado no CI e localmente).
 # O arquivo é só metadado informativo do pip; removê-lo não afeta o
 # pip nem o bot (o bot nunca invoca o pip em runtime).
+# Ferramentas de build pinadas POR HASH (requirements-build.txt,
+# --require-hashes): o Scorecard (PinnedDependencies) exige hash em
+# TODO `pip install` do Dockerfile — o `pip install --upgrade pip
+# setuptools wheel` sem hashes gerava os alertas #35 e #29.
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --upgrade pip setuptools==84.2.1 wheel==0.48.0 \
+    && /opt/venv/bin/pip install --require-hashes -r requirements-build.txt \
     && /opt/venv/bin/pip install --require-hashes -r requirements.lock \
     && rm -f /opt/venv/lib/python3.12/site-packages/pip/_vendor/bom.cdx.json
 
@@ -69,15 +73,20 @@ WORKDIR /app
 # Atualiza os pacotes Debian da base (a imagem fixada por digest traz
 # versões com CVEs HIGH/CRITICAL já corrigidos no bookworm-security:
 # openssl, gnutls, perl-base, zlib1g, apt, krb5, pcre2 etc.) e as cópias
-# de setuptools/wheel da imagem base (/usr/local — 65.5.0/0.45.1, com
-# CVEs HIGH). O venv copiado do builder já vem corrigido pelo pin em
-# requirements.txt. Remove ainda o SBOM do pip da base (`bom.cdx.json`,
-# ver comentário no stage builder — o pip 24.0 da base não o tem, é
-# prevenção para bases futuras). Tudo como root, antes do USER bot.
+# de pip/setuptools/wheel da imagem base (/usr/local — pip 24.0,
+# setuptools 65.5.0, wheel 0.45.1, com CVEs HIGH). O venv copiado do
+# builder já vem corrigido pelo pin em requirements.txt. As ferramentas
+# da base são atualizadas POR HASH (requirements-build.txt,
+# --require-hashes — Scorecard PinnedDependencies, alerta #29):
+# o pip 26.0 instalado aqui passa a gerar o SBOM `bom.cdx.json`, que é
+# removido logo abaixo (ver comentário no stage builder). Tudo como
+# root, antes do USER bot.
+COPY requirements-build.txt /tmp/requirements-build.txt
 RUN apt-get update \
     && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade setuptools==84.2.1 wheel==0.48.0 \
+    && pip install --no-cache-dir --require-hashes -r /tmp/requirements-build.txt \
+    && rm -f /tmp/requirements-build.txt \
     && rm -f /usr/local/lib/python3.12/site-packages/pip/_vendor/bom.cdx.json
 
 # Usuário não-root (uid fixo, sem shell de login).
@@ -100,3 +109,4 @@ USER bot
 #   docker run --rm --env-file .env -v "$PWD/mlruns:/app/mlruns" -v "$PWD/mlflow.db:/app/mlflow.db" meu-bot-de-trading
 # Sem modelo registrado, o bot falha rápido orientando a rodar train.py.
 CMD ["python", "bot_trading.py"]
+
