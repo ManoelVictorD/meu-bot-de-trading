@@ -14,7 +14,7 @@ python-telegram-bot==20.6
 # ``keras>=3.10.0`` (sem teto) — o keras 3.16.0 instala e roda junto
 # com o TF 2.20.0 (validado: testes do repo verdes com essa dupla).
 # NÃO é preciso subir o tensorflow para 2.22.0 por causa do keras.
-tensorflow==2.20.0
+tensorflow==2.22.0
 keras==3.16.0
 h5py==3.16.0
 numpy==2.2.5
