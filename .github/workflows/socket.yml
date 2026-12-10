@@ -1,0 +1,29 @@
+# A47 — Socket Firewall Free: bloqueia pacote malicioso antes de instalar (baseline v2.9).
+# Caminho gratuito, sem conta e sem token (mode: firewall-free, docs.socket.dev).
+# O job falha se um pacote malicioso/suspeito estiver nas dependências.
+# ADAPTAR: o comando sfw deve refletir o install real do repo (requirements.txt,
+# pyproject, uv). Nunca inventar o caminho — ler o ci.yml do repo.
+name: socket
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 7 * * 1'
+jobs:
+  socket:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
+        with:
+          python-version: '3.12'
+      - uses: SocketDev/action@ba6de6cc0565af1f42295590380973573297e31f # v1.3.2
+        with:
+          mode: firewall-free
+      - run: sfw pip install --require-hashes -r requirements.lock
+      - run: sfw pip install --require-hashes -r requirements-ci.txt

@@ -1,0 +1,26 @@
+# A46 — fuzzing em CI (Atheris, corrida curta de 60 s) (baseline v2.9).
+# O alvo é fuzz/fuzz_target.py; o corpus fica em fuzz/corpus/ (mínimo 1 seed).
+# ADAPTAR: o passo de instalação das dependências do repo deve refletir o ci.yml
+# (requirements.txt, pyproject, etc.). Nunca inventar o caminho.
+name: fuzz
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 8 * * 0'
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
+        with:
+          python-version: '3.12'
+      # O alvo usa só a biblioteca padrão: só o Atheris.
+      - run: pip install atheris
+      - run: python fuzz/fuzz_target.py fuzz/corpus -max_total_time=60 -rss_limit_mb=2048
