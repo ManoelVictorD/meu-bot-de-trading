@@ -27,11 +27,9 @@ jobs:
           python-version: '3.12'
       # O alvo usa só a biblioteca padrão: só o Atheris.
       # Atheris pinado por versão + hash (Scorecard PinnedDependencies:
-      # `pip install` sem hash é sinalizado; hashes SHA256 da release 3.1.0
-      # no PyPI — o pacote não tem dependências, conferido em 11/12/2026).
-      - run: |
-          pip install "atheris==3.1.0" \
-            --hash=sha256:ec5e11f21a4c197fe91f7aea2b2de88e623c73a21fc07b105ac6329a1588457b \
-            --hash=sha256:f8a9f51ce8369026e8eb7b7174835e8c4c85a1a6db5d9add36c15100779d2a39 \
-            --hash=sha256:315a0b5c819852b1ffe1ca72efc389c7724881f2c33e4aacb8c6bcec49bd5011
+      # `pip install` sem hash é sinalizado). O pip NÃO aceita --hash na
+      # linha de comando ("no such option: --hash", fuzz 11/12/2026) — os
+      # hashes vivem em fuzz/requirements-fuzz.txt (formato pip-compile,
+      # mesmo padrão do requirements.lock deste programa).
+      - run: pip install --require-hashes -r fuzz/requirements-fuzz.txt
       - run: python fuzz/fuzz_target.py fuzz/corpus -max_total_time=60 -rss_limit_mb=2048
