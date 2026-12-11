@@ -89,8 +89,10 @@ def get_usdt_brl_rate(exchange: ccxt.binance) -> Optional[float]:
 def get_market_limits(exchange: ccxt.binance, symbol: str) -> dict[str, Any]:
     """Carrega os limites do par (quantidade mínima, valor mínimo da ordem).
 
-    Retorna dict vazio se os limites não puderem ser carregados — nesse caso
-    a validação é ignorada com aviso, em vez de bloquear a operação.
+    Retorna dict vazio se os limites não puderem ser carregados — nesse
+    caso ``validate_order`` REJEITA a ordem (fail-closed, passada 4):
+    sem os limites não há como provar que a ordem respeita o mínimo do
+    par, e enviar "no escuro" validaria só quantidade/preço > 0.
     """
     try:
         exchange.load_markets()
@@ -127,15 +129,24 @@ def validate_order(exchange: ccxt.binance, symbol: str, quantity: float, price: 
 
     limits = get_market_limits(exchange, symbol)
     if not limits:
-        # Fail-open silencioso seria perigoso: sem os limites, uma ordem
-        # abaixo do mínimo seria enviada e rejeitada pela exchange (ou, num
-        # cenário pior, validada só por quantidade/preço > 0). Registra como
-        # ERRO para que o operador perceba que a validação foi ignorada.
+        # Fail-closed (passada 4): sem os limites não há como provar que a
+        # ordem respeita o mínimo do par. A versão anterior registrava um
+        # erro e SEGUIA validando só quantidade/preço > 0 — a camada de
+        # validação era derrotada justo quando a exchange estava instável.
+        # A exchange rejeitaria a ordem abaixo do mínimo de qualquer jeito,
+        # mas a decisão de não enviar é do bot, não da exchange: a ordem
+        # nem sai, e o operador vê o motivo no log em vez de um erro
+        # genérico de envio. O ciclo do bot tenta de novo no próximo
+        # candle, quando os limites voltarem.
         logger.error(
-            "Limites do par %s não puderam ser carregados: validação de "
-            "quantidade/valor mínimo IGNORADA para esta ordem (fail-open). "
-            "Verifique a conexão com a exchange.",
+            "Limites do par %s não puderam ser carregados: ordem REJEITADA "
+            "(fail-closed). Verifique a conexão com a exchange.",
             symbol,
+        )
+        return (
+            False,
+            f"Limites do par {symbol} indisponíveis — ordem rejeitada "
+            "por segurança (fail-closed).",
         )
     min_amount = limits.get("min_amount")
     if min_amount is not None and quantity < float(min_amount):

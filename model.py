@@ -87,6 +87,12 @@ def load_model(model_path: str) -> tf.keras.Model:
     Levanta FileNotFoundError com orientação se o arquivo não existir, e
     ValueError se as dimensões de entrada/saída divergirem do esperado.
     Para carregar do registro do MLflow, use ``model_registry.load_model``.
+
+    Segurança (A21, passada 4): antes de desserializar, o config do
+    artefato é inspecionado por ``model_safety.inspect_model_file`` —
+    camada Lambda ou objeto customizado é rejeitado SEM carregar nada.
+    O load usa ``safe_mode=True`` explícito (o default do Keras 3 só
+    protege o formato .keras; o .h5 legado não é coberto por ele).
     """
     if not os.path.exists(model_path):
         raise FileNotFoundError(
@@ -95,9 +101,15 @@ def load_model(model_path: str) -> tf.keras.Model:
             "modelo no MLflow local) ou verifique o caminho em MODEL_FILE "
             "no .env."
         )
+    # Inspeção ANTES do load: um artefato adulterado com Lambda executaria
+    # Python arbitrário na desserialização — o ValueError aqui impede isso.
+    from model_safety import inspect_model_file
+
+    inspect_model_file(model_path)
+
     # compile=False: para inferência não precisamos do estado do otimizador,
     # e isso evita erros de desserialização de otimizadores antigos.
-    model = tf.keras.models.load_model(model_path, compile=False)
+    model = tf.keras.models.load_model(model_path, compile=False, safe_mode=True)
 
     validate_model_shapes(model)
     logger.info("Modelo carregado: %s (entrada %s, saída %s).", model_path, model.input_shape, model.output_shape)

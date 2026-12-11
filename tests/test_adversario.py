@@ -194,11 +194,46 @@ class TestValidacaoEEnvioDeOrdem(unittest.TestCase):
         self.assertEqual(ex.sent_orders, [])
 
     def test_limites_indisponiveis_nao_enviam_por_falha_da_exchange(self):
-        """Sem os limites, a validação registra ERRO e segue (fail-open
-        documentado) — mas a ordem ainda depende da exchange aceitar o
-        par: uma exchange que falha em load_markets falha também no
-        envio, e nenhuma ordem sai."""
+        """Sem os limites, a validação REJEITA a ordem (fail-closed,
+        passada 4): a ordem nem é enviada. A versão anterior registrava
+        um erro e seguia validando só quantidade/preço > 0 — este teste
+        só passava porque a exchange falsa falhava também no envio."""
         ex = FakeExchange(raise_on_market=ccxt.NetworkError("timeout"))
+        self.assertIsNone(
+            exchange_connector.execute_limit_order(
+                ex, "BTC/USDT", "buy", 0.001, 100000.0))
+        self.assertEqual(ex.sent_orders, [])
+
+    def test_limites_indisponiveis_rejeitam_mesmo_com_envio_ok(self):
+        """O teste que distingue fail-closed de fail-open: a exchange
+        falha SÓ no carregamento dos limites (load_markets), mas o envio
+        funcionaria. Com fail-open a ordem sairia; com fail-closed, não."""
+
+        class FakeExchangeSemLimites:
+            def __init__(self):
+                self.sent_orders = []
+
+            def load_markets(self):
+                raise ccxt.NetworkError("timeout")
+
+            def market(self, symbol):
+                raise ccxt.NetworkError("timeout")
+
+            def amount_to_precision(self, symbol, amount):
+                return f"{amount:.5f}"
+
+            def price_to_precision(self, symbol, price):
+                return f"{price:.2f}"
+
+            def create_limit_buy_order(self, symbol, quantity, price):
+                self.sent_orders.append(("buy", symbol, quantity, price))
+                return {"id": "fake-1", "status": "open"}
+
+        ex = FakeExchangeSemLimites()
+        ok, motivo = exchange_connector.validate_order(
+            ex, "BTC/USDT", 0.001, 100000.0)
+        self.assertFalse(ok)
+        self.assertIn("fail-closed", motivo)
         self.assertIsNone(
             exchange_connector.execute_limit_order(
                 ex, "BTC/USDT", "buy", 0.001, 100000.0))

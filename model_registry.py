@@ -119,14 +119,86 @@ def _require_mlflow():  # type: ignore[no-untyped-def]
     return mlflow
 
 
+def _find_keras_file(caminho: str):
+    """Localiza o artefato .keras dentro de um caminho baixado do MLflow.
+
+    O ``log_model`` do MLflow salva o modelo como um único ``.keras``
+    dentro do diretório do artefato. Devolve o caminho ou None (outro
+    layout, ex.: SavedModel — aí não há config para inspecionar).
+    """
+    if os.path.isfile(caminho) and caminho.endswith(".keras"):
+        return caminho
+    if os.path.isdir(caminho):
+        for raiz, _dirs, arquivos in os.walk(caminho):
+            for nome in sorted(arquivos):
+                if nome.endswith(".keras"):
+                    return os.path.join(raiz, nome)
+    return None
+
+
+def _verificar_camadas_carregadas(modelo) -> None:
+    """Checagem pós-load (defesa em profundidade, layout sem .keras).
+
+    Rejeita modelo carregado com camada Lambda ou camada fora do
+    ecossistema Keras/TensorFlow (objeto customizado). Não substitui a
+    inspeção pré-load — é o que resta quando o artefato não é .keras.
+    """
+    camadas = getattr(modelo, "layers", None) or []
+    for camada in camadas:
+        nome = type(camada).__name__
+        modulo = type(camada).__module__ or ""
+        if nome == "Lambda":
+            raise ValueError(
+                "Modelo carregado contém camada Lambda — rejeitado."
+            )
+        if not (modulo.startswith("keras") or modulo.startswith("tensorflow")):
+            raise ValueError(
+                f"Modelo carregado contém camada fora do Keras: {nome} "
+                f"({modulo}) — objeto customizado, rejeitado."
+            )
+
+
 def load_registered_model(model_uri: str):
     """Carrega um modelo do registro/tracking do MLflow e valida o shape.
 
     Levanta FileNotFoundError com orientação se o modelo/alias não existir
     (caso típico: primeiro uso após o clone — rode ``python train.py``),
     e ValueError se a arquitetura divergir da esperada.
+
+    Segurança (A21, passada 4): o artefato do registro local pode ser
+    adulterado. Quando ele é um ``.keras``, o arquivo é baixado, o config
+    é inspecionado ANTES de qualquer desserialização (Lambda e objetos
+    customizados são rejeitados sem carregar nada) e o load usa
+    ``safe_mode=True``. Sem ``.keras`` (ex.: SavedModel), carrega pelo
+    MLflow e verifica as camadas do modelo carregado.
     """
     mlflow = _require_mlflow()
+    # Inspeciona o artefato antes de desserializar, quando possível.
+    try:
+        from mlflow.artifacts import download_artifacts
+
+        caminho = download_artifacts(model_uri)
+    except Exception as exc:  # noqa: BLE001 - inspeção é best-effort aqui
+        logger.warning(
+            "Não foi possível baixar o artefato para inspeção pré-load "
+            "(%s); o load segue pelo MLflow com verificação pós-load.",
+            exc,
+        )
+        caminho = None
+    if caminho is not None:
+        keras_file = _find_keras_file(caminho)
+        if keras_file is not None:
+            from model import load_model as load_model_file
+            from model import validate_model_shapes
+
+            # Sem try/except aqui de propósito: a rejeição por inspeção
+            # (ValueError — Lambda/objeto customizado) NÃO pode ser
+            # mascarada como "modelo não encontrado"; ela tem que chegar
+            # ao operador como rejeição de segurança.
+            model = load_model_file(keras_file)
+            validate_model_shapes(model)
+            logger.info("Modelo carregado do MLflow: %s.", model_uri)
+            return model
     try:
         model = mlflow.tensorflow.load_model(model_uri)
     except Exception as exc:
@@ -140,6 +212,7 @@ def load_registered_model(model_uri: str):
     # Reutiliza a mesma validação do carregamento por arquivo.
     from model import validate_model_shapes
 
+    _verificar_camadas_carregadas(model)
     validate_model_shapes(model)
     logger.info("Modelo carregado do MLflow: %s.", model_uri)
     return model

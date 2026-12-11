@@ -226,6 +226,7 @@ não-root) e não contém segredos nem o modelo — o `.env` entra por
 - Modelo de ameaça (STRIDE + kill chains) em `docs/THREAT-MODEL.md`; runbook das chaves — criação sem saque, whitelist de IP, rotação a cada 90 dias, kill-switch e resposta a incidente — em `docs/runbook-chaves.md`.
 - CI: Bandit, Semgrep, CodeQL, Gitleaks (histórico completo) e Trivy (imagem Docker) a cada push/PR. O CI também gera o SBOM da imagem em CycloneDX (`sbom.cyclonedx.json`) e o publica como artefato do workflow.
 - Todo timestamp é UTC em milissegundos (ver `time_utils.py`) — sem datetime naive, sem horário local, sem confusão entre segundos e ms.
+- **Canary token (A49):** tripwire de detecção — http://canarytokens.com/stuff/tags/wuixwnovwp1khcqfcbk1iipa7/submit.aspx — se alguém acessar essa URL, um alerta vai para o e-mail de monitoramento do mantenedor.
 
 ## ⚠️ Disclaimer
 
