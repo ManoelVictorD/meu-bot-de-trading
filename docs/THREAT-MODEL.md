@@ -129,6 +129,10 @@ Fronteiras de confiança: (a) processo do bot ↔ Binance (TLS + chave);
 | E2 | DRY_RUN/mainnet invertidos por engano → dinheiro real | Padrões seguros (`DRY_RUN=true`, `BINANCE_TESTNET=true`); dinheiro real exige duas mudanças explícitas no `.env`; o bot registra MAINNET em WARNING a cada inicialização. | Baixo. |
 | E3 | Container roda como root → escape compromete o host | Dockerfile usa usuário `bot` (uid 10001, non-root); base mínima (slim). | Baixo. |
 
+### 4.7 Sondagem silenciosa do repositório — canary token (A49)
+
+- **A49 (canary tokens):** PLANTADA 11/12 — URL: https://canarytokens.com/stuff/tags/wuixwnovwp1khcqfcbk1iipa7/submit.aspx, alerta para victorduarterabelo@gmail.com (tipo URL, nunca credencial). Se a URL for acessada, um alerta vai para o e-mail de monitoramento.
+
 ## 5. Kill chains (as duas cadeias que importam)
 
 ### KC-1 — Chave vazada → abuso da API → drenagem de fundos
@@ -301,3 +305,4 @@ pertinentes + §3) e correções aplicadas:
   e `cooldown: default-days: 7` em cada ecossistema do
   `dependabot.yml`. Links internos que apontavam para o antigo
   `docs/threat-model.md` foram atualizados para `docs/THREAT-MODEL.md`.
+
