@@ -98,8 +98,8 @@ RUN groupadd --system --gid 10001 bot \
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=bot:bot bot_trading.py data_handler.py exchange_connector.py \
-    model.py model_registry.py pipeline.py strategy.py telegram_notifier.py \
-    time_utils.py train.py utils.py ./
+    metrics.py model.py model_registry.py model_safety.py pipeline.py \
+    strategy.py telegram_notifier.py time_utils.py train.py utils.py ./
 COPY --chown=bot:bot .env.example ./
 
 USER bot

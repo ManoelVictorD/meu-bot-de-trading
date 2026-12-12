@@ -75,9 +75,18 @@ class FakeMlflow:
 
 
 @pytest.fixture
-def fake_mlflow(monkeypatch):
+def fake_mlflow(monkeypatch, tmp_path):
     fake = FakeMlflow()
+    # Artefato baixável com .keras inspecionável (caminho fail-closed A48:
+    # sem .keras o load é recusado antes de desserializar).
+    artefato = tmp_path / "artefato"
+    artefato.mkdir()
+    (artefato / "model.keras").write_bytes(b"fake-keras")
+    artifacts = types.ModuleType("mlflow.artifacts")
+    artifacts.download_artifacts = lambda uri: str(artefato)
+    fake.artifacts = artifacts
     monkeypatch.setitem(sys.modules, "mlflow", fake)
+    monkeypatch.setitem(sys.modules, "mlflow.artifacts", artifacts)
     return fake
 
 
@@ -143,24 +152,30 @@ class TestLoadModel:
     def test_carrega_do_registro_e_valida_shape(
         self, fake_mlflow, fake_model_module
     ):
+        # O .keras baixado é inspecionado e carregado pelo caminho de
+        # arquivo — nunca por mlflow.tensorflow.load_model (A48).
         model = model_registry.load_model("models:/lstm-btc-usdt@champion")
         assert isinstance(model, FakeModel)
-        assert fake_mlflow.tensorflow.loaded_uris == ["models:/lstm-btc-usdt@champion"]
+        assert fake_mlflow.tensorflow.loaded_uris == []
         assert fake_model_module.validated == [model]
 
     def test_carrega_de_arquivo_local(self, fake_model_module):
         model = model_registry.load_model("backup.h5")
         assert isinstance(model, FakeModel)
 
-    def test_erro_claro_quando_o_registro_nao_tem_o_modelo(
-        self, fake_mlflow, fake_model_module, monkeypatch
+    def test_sem_keras_inspecionavel_recusa_fail_closed(
+        self, fake_mlflow, fake_model_module, monkeypatch, tmp_path
     ):
-        def load_model_falha(uri):
-            raise RuntimeError("Registered Model with name=lstm-btc-usdt not found")
-
-        monkeypatch.setattr(fake_mlflow.tensorflow, "load_model", load_model_falha)
-        with pytest.raises(FileNotFoundError, match="python train.py"):
+        # Artefato sem .keras (ex.: SavedModel): recusar ANTES de
+        # desserializar — mlflow.tensorflow.load_model nem é chamado.
+        vazio = tmp_path / "sem-keras"
+        vazio.mkdir()
+        monkeypatch.setattr(
+            fake_mlflow.artifacts, "download_artifacts", lambda uri: str(vazio)
+        )
+        with pytest.raises(ValueError, match="fail-closed|A48|inspecion"):
             model_registry.load_model("models:/lstm-btc-usdt@champion")
+        assert fake_mlflow.tensorflow.loaded_uris == []
 
 
 class TestRegisterTrainedModel:

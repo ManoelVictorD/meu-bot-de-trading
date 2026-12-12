@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import traceback
 import os
 import time
 from typing import Any, Callable, Optional, TypeVar
@@ -38,7 +39,7 @@ def redact_secrets(text: str, secrets: Optional[list[str]] = None) -> str:
         secrets = collect_secret_values()
     redacted = text
     for secret in secrets:
-        if secret and len(secret) >= 8:
+        if secret and len(secret) >= 4:
             redacted = redacted.replace(secret, "***REDACTED***")
     return redacted
 
@@ -72,6 +73,18 @@ class SecretRedactingFilter(logging.Filter):
                 pass
         elif isinstance(record.msg, str):
             record.msg = redact_secrets(record.msg, secrets)
+        # O traceback (logger.exception) também pode conter o segredo na
+        # mensagem da exceção — formata, mascara e grava em exc_text,
+        # zerando exc_info para o formatter não reemitir o original (A11).
+        if record.exc_info and record.exc_info[0] is not None:
+            try:
+                texto = "".join(traceback.format_exception(*record.exc_info))
+                record.exc_text = redact_secrets(texto, secrets)
+                record.exc_info = None
+            except Exception:  # nosec B110 - redação defensiva, ver acima
+                pass
+        elif record.exc_text:
+            record.exc_text = redact_secrets(record.exc_text, secrets)
         return True
 
 

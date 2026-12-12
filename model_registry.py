@@ -170,7 +170,8 @@ def load_registered_model(model_uri: str):
     é inspecionado ANTES de qualquer desserialização (Lambda e objetos
     customizados são rejeitados sem carregar nada) e o load usa
     ``safe_mode=True``. Sem ``.keras`` (ex.: SavedModel), carrega pelo
-    MLflow e verifica as camadas do modelo carregado.
+    MLflow é recusado (fail-closed, A48): desserializar antes de
+    verificar executaria um artefato adulterado.
     """
     mlflow = _require_mlflow()
     # Inspeciona o artefato antes de desserializar, quando possível.
@@ -199,23 +200,17 @@ def load_registered_model(model_uri: str):
             validate_model_shapes(model)
             logger.info("Modelo carregado do MLflow: %s.", model_uri)
             return model
-    try:
-        model = mlflow.tensorflow.load_model(model_uri)
-    except Exception as exc:
-        raise FileNotFoundError(
-            f"Modelo não encontrado no MLflow: {model_uri}. "
-            "Treine e registre um modelo com `python train.py` (ele publica "
-            "a versão no registro local e aponta o alias 'champion' para "
-            "ela) ou defina MODEL_URI / MODEL_FILE no .env. "
-            f"Detalhe: {exc}"
-        ) from exc
-    # Reutiliza a mesma validação do carregamento por arquivo.
-    from model import validate_model_shapes
-
-    _verificar_camadas_carregadas(model)
-    validate_model_shapes(model)
-    logger.info("Modelo carregado do MLflow: %s.", model_uri)
-    return model
+    # Fail-closed (A48): sem um .keras inspecionável ANTES da
+    # desserialização, o load pelo MLflow executaria o artefato antes de
+    # qualquer verificação — checagem pós-load não desfaz execução.
+    # Artefato adulterado ou em formato não inspecionável é recusado.
+    raise ValueError(
+        f"Artefato do MLflow sem .keras inspecionável: {model_uri}. "
+        "Por segurança (A48) o bot só carrega modelo cujo config foi "
+        "inspecionado antes da desserialização. Retreine com "
+        "`python train.py` (publica .keras) ou defina MODEL_FILE para um "
+        "arquivo .keras local."
+    )
 
 
 def load_model(source: str):

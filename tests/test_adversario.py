@@ -324,5 +324,51 @@ class TestResolucaoDeModeloHostil(unittest.TestCase):
         self.assertTrue(model_registry.is_mlflow_uri("models:/../../etc/passwd"))
 
 
+class TestAuditoria1212(unittest.TestCase):
+    def test_check_exit_preco_corrompido_nao_fecha(self):
+        from strategy import check_exit
+        self.assertIsNone(check_exit(float("nan"), 100.0, 0.015, 0.03))
+        self.assertIsNone(check_exit(float("inf"), 100.0, 0.015, 0.03))
+        self.assertIsNone(check_exit(-5.0, 100.0, 0.015, 0.03))
+
+    def test_segredo_no_traceback_e_redigido(self):
+        import io
+        import logging
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        handler.addFilter(utils.SecretRedactingFilter(
+            secrets=["segredo-super-secreto"]))
+        logger = logging.getLogger("teste-auditoria-1212")
+        logger.handlers = [handler]
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        try:
+            raise RuntimeError("chave segredo-super-secreto")
+        except RuntimeError as exc:
+            logger.exception("erro: %s", exc)
+        self.assertNotIn("segredo-super-secreto", stream.getvalue())
+
+    def test_config_modelo_profundo_e_rejeitado(self):
+        from model_safety import inspect_model_config
+        cfg = {"class_name": "Sequential", "config": {}}
+        atual = cfg["config"]
+        for _ in range(300):
+            atual["x"] = {}
+            atual = atual["x"]
+        with self.assertRaises(ValueError):
+            inspect_model_config(cfg)
+
+    def test_initializer_padrao_nao_e_camada_customizada(self):
+        from model_safety import inspect_model_config
+        inspect_model_config({
+            "class_name": "Sequential",
+            "config": {"layers": [{
+                "class_name": "Dense",
+                "config": {"kernel_initializer": {
+                    "class_name": "GlorotUniform", "config": {}}},
+            }]},
+        })
+
+
 if __name__ == "__main__":
     unittest.main()

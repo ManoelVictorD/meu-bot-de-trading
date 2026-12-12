@@ -56,18 +56,57 @@ _CAMADAS_PERMITIDAS = frozenset({
 _CAMADAS_NEGADAS = frozenset({"Lambda"})
 
 
-def _camadas_do_config(no, caminho="raiz"):
+# Tetos anti-DoS da inspeção (A20): config legítimo é pequeno e raso.
+_MAX_PROFUNDIDADE = 100
+_MAX_NOS = 100_000
+_MAX_CONFIG_BYTES = 1_048_576  # 1 MiB
+
+# Objetos padrão do Keras que NÃO são camadas (initializers, regularizers,
+# constraints, activations serializadas): aparecem com class_name no config
+# de uma camada legítima e não executam código arbitrário no load com
+# safe_mode. Sem esta lista, um Dense comum com GlorotUniform era rejeitado.
+_OBJETOS_PADRAO = frozenset({
+    "GlorotUniform", "GlorotNormal", "HeNormal", "HeUniform", "Zeros",
+    "Ones", "Constant", "RandomNormal", "RandomUniform", "TruncatedNormal",
+    "Orthogonal", "Identity", "VarianceScaling", "LecunNormal",
+    "LecunUniform", "L1", "L2", "L1L2", "MaxNorm", "NonNeg", "UnitNorm",
+    "MinMaxNorm", "RadialConstraint", "relu", "sigmoid", "tanh", "softmax",
+    "softplus", "softsign", "selu", "elu", "exponential", "gelu", "swish",
+    "silu", "hard_sigmoid", "linear", "mish", "leaky_relu",
+})
+
+
+def _camadas_do_config(no, caminho="raiz", profundidade=0, contador=None):
     """Percorre o config e devolve (class_name, caminho) de cada camada."""
+    if profundidade > _MAX_PROFUNDIDADE:
+        raise ValueError(
+            f"Config do modelo profundo demais (>{_MAX_PROFUNDIDADE} "
+            "níveis) — modelo rejeitado (fail-closed)."
+        )
+    if contador is None:
+        contador = [0]
+    contador[0] += 1
+    if contador[0] > _MAX_NOS:
+        raise ValueError(
+            f"Config do modelo grande demais (>{_MAX_NOS} nós) — "
+            "modelo rejeitado (fail-closed)."
+        )
     achadas = []
     if isinstance(no, dict):
         nome = no.get("class_name")
         if isinstance(nome, str):
             achadas.append((nome, caminho))
         for chave, valor in no.items():
-            achadas.extend(_camadas_do_config(valor, f"{caminho}.{chave}"))
+            achadas.extend(
+                _camadas_do_config(valor, f"{caminho}.{chave}",
+                                   profundidade + 1, contador)
+            )
     elif isinstance(no, list):
         for i, item in enumerate(no):
-            achadas.extend(_camadas_do_config(item, f"{caminho}[{i}]"))
+            achadas.extend(
+                _camadas_do_config(item, f"{caminho}[{i}]",
+                                   profundidade + 1, contador)
+            )
     return achadas
 
 
@@ -93,6 +132,8 @@ def inspect_model_config(config) -> None:
                 f"Camada Lambda em {caminho}: executa Python arbitrário "
                 "na desserialização — modelo rejeitado."
             )
+        if nome in _OBJETOS_PADRAO:
+            continue
         if nome not in _CAMADAS_PERMITIDAS:
             raise ValueError(
                 f"Camada fora da allowlist em {caminho}: {nome!r} "
@@ -111,7 +152,15 @@ def read_model_config(model_path: str) -> dict:
         try:
             with zipfile.ZipFile(model_path) as zf:
                 try:
-                    bruto = zf.read("config.json")
+                    # Leitura com teto: config.json gigante (zip-bomb) é
+                    # recusado sem ser lido inteiro para a memória (A20).
+                    with zf.open("config.json") as fh:
+                        bruto = fh.read(_MAX_CONFIG_BYTES + 1)
+                    if len(bruto) > _MAX_CONFIG_BYTES:
+                        raise ValueError(
+                            "config.json do artefato .keras acima de "
+                            f"{_MAX_CONFIG_BYTES} bytes — modelo rejeitado."
+                        )
                 except KeyError as exc:
                     raise ValueError(
                         f"Artefato .keras sem config.json: {model_path}"

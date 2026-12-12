@@ -97,9 +97,13 @@ def exchange_timestamp_to_ms(value: object) -> int:
     plausível, com erro claro — em vez de deixar a janela de features
     deslocada silenciosamente.
     """
+    if isinstance(value, bool) or (
+        isinstance(value, float) and not value.is_integer()
+    ):
+        raise ValueError(f"Timestamp de candle inválido: {value!r}.")
     try:
         epoch_ms = int(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"Timestamp de candle inválido: {value!r}.") from exc
     if epoch_ms < 1_000_000_000_000:
         raise ValueError(

@@ -146,7 +146,8 @@ class TestIngestionQueue:
     def test_purge_consumed_limpa_a_fila(self, queue):
         queue.enqueue(snapshot_payload("BTC/USDT", "15m", OHLCV, 1_796_473_800_000))
         queue.pop_latest()
-        assert queue.purge_consumed() == 1
+        # pop_latest já purga os consumidos na mesma passada (A22 —
+        # a fila não cresce para sempre); purge manual vira no-op.
         assert queue.purge_consumed() == 0
 
     def test_snapshot_sobrevive_a_reabertura(self, tmp_path):

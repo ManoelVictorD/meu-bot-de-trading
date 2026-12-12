@@ -122,13 +122,34 @@ class CandleCache:
             self.misses += 1
             return None
         payload, fetched_at_ms = row
+        current = now if now is not None else now_ms()
+        if not isinstance(fetched_at_ms, int) or fetched_at_ms > current + 60_000:
+            # Carimbo no futuro (relógio/adulteração): hit eterno nunca —
+            # invalida a entrada e trata como miss (A10/A22).
+            self._conn.execute(
+                "DELETE FROM candle_cache WHERE cache_key = ?", (key,)
+            )
+            self._conn.commit()
+            self.misses += 1
+            return None
         if is_expired(fetched_at_ms, ttl_seconds, now=now):
             logger.debug("Cache expirado para %s (TTL %.0fs).", key, ttl_seconds)
             self.misses += 1
             return None
+        try:
+            dados = json.loads(payload)
+        except (json.JSONDecodeError, TypeError):
+            # Cache corrompido se invalida sozinho em vez de quebrar
+            # toda leitura para sempre (A10/A22).
+            self._conn.execute(
+                "DELETE FROM candle_cache WHERE cache_key = ?", (key,)
+            )
+            self._conn.commit()
+            self.misses += 1
+            return None
         logger.debug("Cache hit para %s.", key)
         self.hits += 1
-        return json.loads(payload)
+        return dados
 
     def put(
         self, key: str, ohlcv: list[list[Any]], fetched_at_ms: int | None = None
@@ -164,6 +185,15 @@ class CandleCache:
         if not fresh:
             logger.warning("A fonte não retornou candles para %s.", key)
             return None
+        # Forma validada antes do acesso (linha vazia/curta não vira
+        # IndexError); timestamp inválido continua levantando ValueError
+        # claro da validação de ms — erro de fonte não é mascarado.
+        for row in fresh:
+            if not isinstance(row, (list, tuple)) or len(row) < 6:
+                raise ValueError(
+                    f"Candle sem forma válida para {key}: {row!r} "
+                    "(esperado [timestamp_ms, open, high, low, close, volume])."
+                )
         validated = [[exchange_timestamp_to_ms(row[0]), *row[1:]] for row in fresh]
         self.put(key, validated)
         return validated
@@ -226,6 +256,9 @@ class IngestionQueue:
             "UPDATE ingestion_queue SET status = 'consumed' WHERE status = 'pending'"
         )
         self._conn.commit()
+        # Manutenção na mesma passada: sem purge, a fila cresce ~1
+        # snapshot/minuto para sempre (A22).
+        self.purge_consumed()
         return snapshot
 
     def purge_consumed(self) -> int:

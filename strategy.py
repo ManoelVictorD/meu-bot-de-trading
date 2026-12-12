@@ -92,6 +92,10 @@ def check_exit(
     Retorna 'STOP_LOSS' se o preço atingiu o stop, 'TAKE_PROFIT' se atingiu
     o alvo, ou None se a posição continua aberta.
     """
+    if not math.isfinite(current_price) or current_price <= 0:
+        # Preço corrompido (NaN/inf/<=0) nunca fecha nem mantém por
+        # acidente: sem saída automática neste ciclo (A9/A10).
+        return None
     stop = stop_loss_price(entry_price, stop_loss_pct)
     target = take_profit_price(entry_price, take_profit_pct)
     if current_price <= stop:
@@ -152,6 +156,11 @@ def calculate_quantity(
 
     risk_amount = capital_usd * risk_pct
     raw_quantity = risk_amount / (current_price * stop_loss_pct)
+    if not math.isfinite(raw_quantity):
+        raise ValueError(
+            "Quantidade calculada não é finita — capital/preço fora de "
+            "faixa plausível; nenhuma ordem é enviada."
+        )
 
     if exchange is not None and symbol:
         try:
@@ -163,7 +172,10 @@ def calculate_quantity(
             # amount_to_precision, e o floor é feito com Decimal para que
             # erro de ponto flutuante nunca derrube um passo a mais.
             precise_str = str(exchange.amount_to_precision(symbol, raw_quantity))  # type: ignore[attr-defined]
-            decimals = len(precise_str.split(".")[1]) if "." in precise_str else 0
+            # Decimal lê também notação científica ("6e-05" -> passo 1e-5);
+            # contar casas pela string zerava a quantidade nesse caso.
+            expoente = Decimal(precise_str).as_tuple().exponent
+            decimals = max(0, -expoente)
             step = Decimal(1).scaleb(-decimals)
             quantity = float(
                 Decimal(str(raw_quantity)).quantize(step, rounding=ROUND_FLOOR)

@@ -238,3 +238,8 @@ Desenvolvido por **Manoel Victor Duarte** — Transformação Digital e IA Aplic
 
 <!-- Branch protection só-status-checks ativada em 2026-12-06 (decisão 6, camadas adicionais de segurança). -->
 
+## Próximos passos / Roadmap
+
+- Retomada de posição após reinício (hoje a posição vive em memória — risco operacional registrado em `docs/architecture.md`).
+- Smoke test da imagem Docker no CI (subir o container em DRY_RUN).
+- Alertas de divergência entre posição local e ordens abertas na exchange.
