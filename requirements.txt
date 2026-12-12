@@ -45,6 +45,6 @@ setuptools==84.2.1
 wheel==0.48.0
 # cryptography fica na série 50.x (não 51.x): o mlflow 3.18.0 exige
 # cryptography<51. A 50.0.2 corrige os 3 CVEs HIGH da 46.0.5.
-cryptography==50.0.2
+cryptography==51.0.1
 typing_extensions==4.13.2
 packaging==25.0
