@@ -30,6 +30,7 @@ jobs:
   # ---------------------------------------------------------------------------
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
@@ -67,6 +68,7 @@ jobs:
   # ---------------------------------------------------------------------------
   bandit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
@@ -91,6 +93,7 @@ jobs:
   # ---------------------------------------------------------------------------
   semgrep:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     container:
@@ -110,6 +113,7 @@ jobs:
   # ---------------------------------------------------------------------------
   codeql:
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # CG-010: todo job tem timeout
     permissions:
       contents: read
       security-events: write  # CodeQL precisa enviar resultados para a aba Security
@@ -136,6 +140,7 @@ jobs:
   # ---------------------------------------------------------------------------
   gitleaks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
@@ -171,6 +176,7 @@ jobs:
   # ---------------------------------------------------------------------------
   pip-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
@@ -205,6 +211,7 @@ jobs:
   # ---------------------------------------------------------------------------
   trivy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
@@ -236,6 +243,7 @@ jobs:
   # ---------------------------------------------------------------------------
   sbom:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
@@ -269,6 +277,7 @@ jobs:
   lockfile:
     name: Verificar actions.lock
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
@@ -290,6 +299,7 @@ jobs:
   zizmor:
     name: Zizmor (auditoria dos workflows)
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # CG-010: todo job tem timeout
     permissions:
       contents: read
     steps:
