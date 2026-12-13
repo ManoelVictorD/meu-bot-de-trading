@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
         with:
-          python-version: '3.12'
+          python-version: '3.12.16'
       # picklescan pinado por versão via pipx (Scorecard PinnedDependencies #17, 10/12:
       # `pip install` sem hash é sinalizado; pipx não é sinalizado — mesmo padrão
       # do platformio/semgrep no gas-seguro e no guarda-segredos).
