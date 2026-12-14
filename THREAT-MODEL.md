@@ -40,14 +40,14 @@ superfície inexistente — probabilidade baixa nunca exclui ameaça.
 | 8 | Phishing/deepfake IA (humano) | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 9 | Segredo vazado | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 10 | Crypto fraca/JWT | N/A | superfície inexistente neste repo (auth/backend) — nunca por improbabilidade |
-| 11 | Desserialização/upload/path traversal | N/A | superfície inexistente neste repo (backend/desktop/mcp) — nunca por improbabilidade |
-| 12 | XXE/zip-slip | N/A | superfície inexistente neste repo (backend/desktop) — nunca por improbabilidade |
-| 13 | Rate limit/custo/DoS | N/A | superfície inexistente neste repo (backend/ia/mcp) — nunca por improbabilidade |
+| 11 | Desserialização/upload/path traversal | aplicável | modelo `.keras/.h5` e artefatos MLflow são entrada não confiável: allowlist + inspeção pré-load e `safe_mode` (`model_safety.py`, `model.py`); testes `tests/test_model_safety.py` |
+| 12 | XXE/zip-slip | aplicável | artefato de modelo pode ser arquivo compactado: inspeção de membros/caminhos antes do load (`model_safety.py`); sem parser XML próprio |
+| 13 | Rate limit/custo/DoS | aplicável | CCXT `enableRateLimit` + timeout de 10 s (`exchange_connector.py`); ciclo com poll mínimo e backoff por ciclo; métricas desligadas por padrão |
 | 14 | Prompt injection | N/A | superfície inexistente neste repo (ia/mcp) — nunca por improbabilidade |
 | 15 | Excessive agency/tool misuse MCP | N/A | superfície inexistente neste repo (ia/mcp) — nunca por improbabilidade |
 | 16 | Tool poisoning/memória/RAG | N/A | superfície inexistente neste repo (ia/mcp) — nunca por improbabilidade |
 | 17 | Vazamento prompt/PII em LLM | N/A | superfície inexistente neste repo (ia/mcp) — nunca por improbabilidade |
-| 18 | Modelo ML malicioso/pickle | N/A | superfície inexistente neste repo (ia/ml) — nunca por improbabilidade |
+| 18 | Modelo ML malicioso/pickle | aplicável | allowlist de camadas, inspeção de config e `safe_mode=True` antes do load (`model_safety.py`, `model.py`); testes adversários de Lambda/pickle |
 | 19 | CI/CD poisoning/PPE | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 20 | Conta bot/GitHub roubada | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 21 | KEV sem patch | aplicável | controles da baseline + evidência em CI (ver acima) |
@@ -60,13 +60,13 @@ superfície inexistente — probabilidade baixa nunca exclui ameaça.
 | 28 | Físico: tela/dispositivo | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 29 | Privacidade/LGPD/RIPD | N/A | superfície inexistente neste repo (auth/backend/dados) — nunca por improbabilidade |
 | 30 | Webhook replay/pagamento | N/A | superfície inexistente neste repo (pagamento) — nunca por improbabilidade |
-| 31 | Race/TOCTOU | N/A | superfície inexistente neste repo (auth/backend) — nunca por improbabilidade |
+| 31 | Race/TOCTOU | aplicável | posição/intenções persistidas por modo + reconciliação fail-closed + `newClientOrderId` determinístico consultado antes de reenviar (`position_store.py`); testes de falha injetada/restart |
 | 32 | DNS takeover/email spoof | aplicável | controles da baseline + evidência em CI (ver acima) |
-| 33 | Localhost/dev server exposto | N/A | superfície inexistente neste repo (backend/desktop/web) — nunca por improbabilidade |
+| 33 | Localhost/dev server exposto | aplicável | `/metrics` só em 127.0.0.1 e desligado por padrão (`metrics.py`); sem interface web |
 | 34 | Extensão editor/navegador maliciosa | aplicável | controles da baseline + evidência em CI (ver acima) |
 | 35 | Malware que chama LLM/agente atacante | aplicável | controles da baseline + evidência em CI (ver acima) |
-| 36 | Data poisoning/backdoor | N/A | superfície inexistente neste repo (ia/ml) — nunca por improbabilidade |
-| 37 | Roubo de modelo/inferência | N/A | superfície inexistente neste repo (ia) — nunca por improbabilidade |
-| 38 | Backup/ransomware/restore | N/A | superfície inexistente neste repo (backend/dados) — nunca por improbabilidade |
-| 39 | Log forjado/ausente | N/A | superfície inexistente neste repo (auth/backend) — nunca por improbabilidade |
+| 36 | Data poisoning/backdoor | aplicável | candles só da exchange configurada, validação de finitude/faixa antes da inferência; retreino manual com avaliação registrada no MLflow (`train.py`) |
+| 37 | Roubo de modelo/inferência | aplicável | registro MLflow local por padrão (SQLite); URI remota é decisão do operador e artefato passa pela inspeção de `model_safety.py` |
+| 38 | Backup/ransomware/restore | aplicável | estado crítico é o SQLite (posição/intenções/pipeline) + registro MLflow: backup do arquivo é responsabilidade do operador (runbook); posição também é reconciliada contra a exchange no start |
+| 39 | Log forjado/ausente | aplicável | log estruturado com redação de segredos (`utils.py`) e alerta Telegram em erro de ordem/reconciliação; testes `tests/test_utils.py` |
 | 40 | Licença/acessibilidade/performance | aplicável | controles da baseline + evidência em CI (ver acima) |

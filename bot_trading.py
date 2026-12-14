@@ -17,6 +17,13 @@ Segurança operacional:
 - Por padrão o bot roda em DRY_RUN (nenhuma ordem real é enviada) e na
   TESTNET da Binance. Dinheiro real exige DRY_RUN=false E
   BINANCE_TESTNET=false, de forma explícita no .env.
+- Posição e intenções de ordem são PERSISTIDAS no SQLite do pipeline
+  (``position_store``), separadas por modo (dry_run/testnet/mainnet):
+  restart retoma a posição (stop/take) e reconcilia com a exchange
+  antes de enviar qualquer ordem. Reconciliação é fail-closed: erro
+  de consulta = nenhuma ordem neste ciclo. Toda ordem leva
+  ``newClientOrderId`` determinístico por ciclo/sinal, registrado
+  antes do envio e consultado antes de qualquer reenvio.
 - O loop nunca morre por erro transitório: exceções são registradas e o
   ciclo seguinte tenta novamente. Erros de ordem geram alerta no Telegram.
 - Desligamento limpo (Ctrl+C / SIGTERM): ordens pendentes são canceladas.
@@ -41,6 +48,8 @@ from exchange_connector import (
     cancel_order,
     execute_limit_order,
     fetch_open_orders,
+    fetch_order_by_client_id,
+    fetch_order_by_id,
     fetch_order_status,
     get_binance_conn,
     get_market_limits,
@@ -53,6 +62,15 @@ from pipeline import (
     cache_key,
     connect_pipeline_db,
     snapshot_payload,
+)
+from position_store import (
+    ReconciliationError,
+    ensure_schema as ensure_position_schema,
+    load_position,
+    reconcile_startup,
+    save_position,
+    submit_order_idempotent,
+    update_order_intent,
 )
 from strategy import calculate_quantity, check_exit, get_signal
 from telegram_notifier import TelegramNotifier
@@ -110,8 +128,33 @@ class Position:
     entry_price: float = 0.0
     quantity: float = 0.0
     order_id: Optional[str] = None
+    # newClientOrderId determinístico da ordem pendente (idempotência).
+    client_order_id: Optional[str] = None
     # "pending_buy" | "open" | "pending_sell" | None
     state: Optional[str] = None
+
+    def to_dict(self) -> Optional[dict]:
+        if self.state is None:
+            return None
+        return {
+            "state": self.state,
+            "entry_price": self.entry_price,
+            "quantity": self.quantity,
+            "order_id": self.order_id,
+            "client_order_id": self.client_order_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Optional[dict]) -> "Position":
+        if not data:
+            return cls()
+        return cls(
+            entry_price=float(data["entry_price"]),
+            quantity=float(data["quantity"]),
+            order_id=data.get("order_id"),
+            client_order_id=data.get("client_order_id"),
+            state=data.get("state"),
+        )
 
     @property
     def is_open(self) -> bool:
@@ -136,11 +179,12 @@ def _order_fill_price(exchange, order_id: str, symbol: str) -> Optional[float]:
 def _ordem_aberta_existente(exchange, symbol: str, side: str) -> Optional[dict]:
     """Devolve a primeira ordem aberta do par e lado, se houver.
 
-    Reconciliação antes de enviar (A22, pente fino final 2026-12-06):
-    se uma ordem nossa já está aberta na exchange — o envio anterior
-    pode ter falhado por rede DEPOIS de aceito — ela é adotada em vez
-    de enviar uma duplicada. Se a consulta falhar, ``fetch_open_orders``
-    devolve [] e o fluxo segue como antes (sem reconciliar).
+    Reconciliação antes de enviar: se uma ordem nossa já está aberta
+    na exchange — o envio anterior pode ter falhado por rede DEPOIS de
+    aceito — ela é adotada em vez de enviar uma duplicada. Se a
+    consulta falhar, ``fetch_open_orders`` levanta
+    ``ExchangeQueryError`` e a exceção PROPAGA (fail-closed, auditoria
+    14/12): erro nunca é tratado como "nenhuma ordem aberta".
     """
     for ordem in fetch_open_orders(exchange, symbol):
         if str(ordem.get("side", "")).lower() == side:
@@ -174,6 +218,13 @@ def _warn_thin_margin(exchange, quantity: float, current_price: float) -> None:
             float(min_cost),
             TRADING_CAPITAL_BRL,
         )
+
+
+def _operation_mode() -> str:
+    """Modo que separa o estado persistido: dry_run | testnet | mainnet."""
+    if DRY_RUN:
+        return "dry_run"
+    return "testnet" if get_env_bool("BINANCE_TESTNET", True) else "mainnet"
 
 
 def _validate_config() -> None:
@@ -214,12 +265,36 @@ def run() -> None:
     model = load_model(resolve_model_source())
 
     # Fila + cache-aside (pipeline.py): uma só conexão SQLite para os dois.
+    # A posição/intenções (position_store) vivem no MESMO SQLite.
     pipeline_conn = connect_pipeline_db(PIPELINE_DB_PATH)
     candle_cache = CandleCache(pipeline_conn)
     ingestion_queue = IngestionQueue(pipeline_conn)
 
-    position = Position()
+    mode = _operation_mode()
+    ensure_position_schema(pipeline_conn)
+    # Restart retoma a posição persistida (stop/take) do MESMO modo —
+    # posição simulada nunca vira dinheiro real nem o contrário.
+    # Estado corrompido levanta PositionStoreError e o bot não sobe
+    # (fail-closed: nunca descartar posição em silêncio).
+    position = Position.from_dict(load_position(pipeline_conn, SYMBOL, mode))
+    if position.state is not None:
+        logger.warning(
+            "Posição persistida retomada (%s): estado=%s qty=%.6f entrada=$%.2f.",
+            mode, position.state, position.quantity, position.entry_price,
+        )
+    # Fora do DRY_RUN, nenhuma ordem sai antes de reconciliar com a
+    # exchange (fail-closed); a reconciliação é tentada a cada ciclo
+    # até passar. Em DRY_RUN não há ordem na exchange para reconciliar.
+    reconciled = DRY_RUN
     consecutive_errors = 0
+
+    def persist_position() -> None:
+        save_position(pipeline_conn, SYMBOL, mode, position.to_dict())
+
+    def set_position(new_position: Position) -> None:
+        nonlocal position
+        position = new_position
+        persist_position()
 
     try:
         signal.signal(signal.SIGINT, _request_stop)
@@ -236,6 +311,44 @@ def run() -> None:
     while not _stop_event.is_set():
         cycle_start = time.monotonic()
         try:
+            # 0. Reconciliação de inicialização (fail-closed) ------------
+            # Erro de consulta = nenhuma ordem neste ciclo e nenhuma
+            # posição nova; tenta de novo no próximo ciclo.
+            if not reconciled:
+                try:
+                    reconciled_position = reconcile_startup(
+                        pipeline_conn,
+                        symbol=SYMBOL,
+                        mode=mode,
+                        position=position.to_dict(),
+                        fetch_open_orders_fn=lambda: fetch_open_orders(
+                            exchange, SYMBOL
+                        ),
+                        fetch_by_client_id_fn=lambda cid: (
+                            fetch_order_by_client_id(exchange, cid, SYMBOL)
+                        ),
+                        fetch_by_id_fn=lambda oid: fetch_order_by_id(
+                            exchange, oid, SYMBOL
+                        ),
+                    )
+                except ReconciliationError as exc:
+                    logger.error(
+                        "Reconciliação inicial falhou (fail-closed, "
+                        "nenhuma ordem neste ciclo): %s", exc,
+                    )
+                    notifier.error(
+                        "Reconciliação com a exchange falhou; nenhuma "
+                        f"ordem será enviada até reconciliar. {exc}"
+                    )
+                    _stop_event.wait(POLL_INTERVAL_SECONDS)
+                    continue
+                position = Position.from_dict(reconciled_position)
+                reconciled = True
+                logger.info(
+                    "Reconciliação inicial OK | posição: %s",
+                    position.state or "sem posição",
+                )
+
             # 1. Câmbio e dados -------------------------------------------
             # Ingestão desacoplada da inferência (pipeline.py): a ingestão
             # busca os candles (com cache-aside por TTL) e enfileira o
@@ -281,6 +394,13 @@ def run() -> None:
                 continue
 
             x_input, scaler = prepare_input_data(df, FEATURE_LOOKBACK)
+            # Identidade do ciclo/sinal p/ o newClientOrderId
+            # determinístico: o timestamp do último candle. Repetir o
+            # mesmo ciclo gera o mesmo id (idempotência).
+            try:
+                cycle_key = str(int(snapshot["ohlcv"][-1][0]))
+            except (KeyError, IndexError, TypeError, ValueError):
+                cycle_key = str(now_ms())
             current_price = float(df["close"].iloc[-1])
             ema_recent = float(df["ema_20"].iloc[-1])
 
@@ -308,29 +428,77 @@ def run() -> None:
             )
 
             # 4a. Acompanhar ordem pendente (compra ou venda) --------------
-            if position.has_pending_order and position.order_id:
-                status = fetch_order_status(exchange, position.order_id, SYMBOL)
-                if status == "closed":
-                    fill_price = _order_fill_price(exchange, position.order_id, SYMBOL) or current_price
-                    if position.state == "pending_buy":
-                        position.entry_price = fill_price
-                        position.state = "open"
-                        logger.info("Compra preenchida a $%.2f. Posição aberta.", fill_price)
-                        notifier.trade_opened("BUY", SYMBOL, position.quantity, fill_price)
-                    else:  # pending_sell
-                        pnl_pct = (fill_price / position.entry_price - 1) * 100
-                        logger.info("Venda preenchida a $%.2f (%+.2f%%). Posição encerrada.", fill_price, pnl_pct)
-                        notifier.trade_closed("saída executada", SYMBOL, position.quantity, fill_price, pnl_pct)
-                        position = Position()
-                elif status in ("canceled", "expired", "rejected"):
-                    logger.warning("Ordem %s %s — descartando.", position.order_id, status)
-                    if position.state == "pending_sell":
-                        # A venda falhou: a posição continua aberta.
-                        position.state = "open"
-                        position.order_id = None
-                    else:
-                        position = Position()
-                # Se ainda estiver "open", aguardamos o próximo ciclo.
+            if position.has_pending_order:
+                # Pendente sem order_id = envio ambíguo (a exchange pode
+                # ter aceitado): consulta pelo clientOrderId antes de
+                # qualquer outra coisa; erro mantém pendente (fail-closed).
+                if not position.order_id and position.client_order_id:
+                    try:
+                        found = fetch_order_by_client_id(
+                            exchange, position.client_order_id, SYMBOL
+                        )
+                    except Exception as exc:  # noqa: BLE001 - fail-closed
+                        logger.error(
+                            "Consulta da ordem pendente falhou (%s); "
+                            "mantendo pendente sem enviar nada.", exc,
+                        )
+                        found = "unknown"
+                    if found is None:
+                        # Inexistência definitiva: nunca chegou lá.
+                        update_order_intent(
+                            pipeline_conn, position.client_order_id,
+                            status="not_sent",
+                        )
+                        if position.state == "pending_sell":
+                            position.state = "open"
+                            position.client_order_id = None
+                            persist_position()
+                        else:
+                            set_position(Position())
+                    elif isinstance(found, dict):
+                        position.order_id = (
+                            str(found.get("id")) if found.get("id") else None
+                        )
+                        persist_position()
+                if position.has_pending_order and position.order_id:
+                    status = fetch_order_status(exchange, position.order_id, SYMBOL)
+                    if status == "closed":
+                        fill_price = _order_fill_price(exchange, position.order_id, SYMBOL) or current_price
+                        if position.client_order_id:
+                            update_order_intent(
+                                pipeline_conn, position.client_order_id,
+                                status="closed", order_id=position.order_id,
+                            )
+                        if position.state == "pending_buy":
+                            position.entry_price = fill_price
+                            position.state = "open"
+                            position.order_id = None
+                            position.client_order_id = None
+                            persist_position()
+                            logger.info("Compra preenchida a $%.2f. Posição aberta.", fill_price)
+                            notifier.trade_opened("BUY", SYMBOL, position.quantity, fill_price)
+                        else:  # pending_sell
+                            pnl_pct = (fill_price / position.entry_price - 1) * 100
+                            logger.info("Venda preenchida a $%.2f (%+.2f%%). Posição encerrada.", fill_price, pnl_pct)
+                            notifier.trade_closed("saída executada", SYMBOL, position.quantity, fill_price, pnl_pct)
+                            set_position(Position())
+                    elif status in ("canceled", "expired", "rejected"):
+                        logger.warning("Ordem %s %s — descartando.", position.order_id, status)
+                        if position.client_order_id:
+                            update_order_intent(
+                                pipeline_conn, position.client_order_id,
+                                status=status, order_id=position.order_id,
+                            )
+                        if position.state == "pending_sell":
+                            # A venda falhou: a posição continua aberta.
+                            position.state = "open"
+                            position.order_id = None
+                            position.client_order_id = None
+                            persist_position()
+                        else:
+                            set_position(Position())
+                    # status "open"/None (desconhecido): aguarda o próximo
+                    # ciclo sem enviar nada (fail-closed).
 
             # 4b. Abertura de posição --------------------------------------
             elif position.state is None and signal_value == "BUY":
@@ -339,12 +507,6 @@ def run() -> None:
                     exchange=exchange, symbol=SYMBOL,
                 )
                 if quantity > 0:
-                    # Margem sobre o valor mínimo da exchange: com o capital
-                    # padrão (R$ 100) a ordem custa ~US$ 12,35, apenas ~20%
-                    # acima do mínimo de US$ 10 do par. Aviso único e
-                    # destacado quando o custo fica abaixo de 1,2× o mínimo —
-                    # abaixo disso, qualquer desvalorização do real (ou queda
-                    # de capital) passa a rejeitar todas as compras.
                     _warn_thin_margin(exchange, quantity, current_price)
                 if quantity <= 0:
                     logger.warning(
@@ -356,46 +518,84 @@ def run() -> None:
                         "[DRY RUN] Compra simulada: %.6f %s a $%.2f (sem envio real).",
                         quantity, SYMBOL, current_price,
                     )
-                    position = Position(
+                    set_position(Position(
                         entry_price=current_price, quantity=quantity, state="open"
-                    )
+                    ))
                     notifier.trade_opened("BUY (simulado)", SYMBOL, quantity, current_price)
                 else:
-                    # Reconciliação (A22): se uma compra nossa já está
-                    # aberta na exchange, adota ela em vez de enviar
-                    # uma duplicada (o envio anterior pode ter falhado
-                    # por rede depois de aceito).
-                    existente = _ordem_aberta_existente(exchange, SYMBOL, "buy")
-                    if existente is not None:
-                        logger.warning(
-                            "Compra de %s já aberta na exchange (id=%s): "
-                            "adotando em vez de enviar outra.",
-                            SYMBOL,
-                            existente.get("id"),
+                    # Envio idempotente fail-closed: reconcilia intenções
+                    # e ordens abertas antes; intenção + posição pendente
+                    # persistidas ANTES de enviar; newClientOrderId
+                    # determinístico do ciclo.
+                    result = submit_order_idempotent(
+                        pipeline_conn,
+                        symbol=SYMBOL, mode=mode, side="buy",
+                        quantity=quantity, price=current_price,
+                        cycle_key=cycle_key,
+                        fetch_open_orders_fn=lambda: fetch_open_orders(
+                            exchange, SYMBOL
+                        ),
+                        fetch_by_client_id_fn=lambda cid: (
+                            fetch_order_by_client_id(exchange, cid, SYMBOL)
+                        ),
+                        execute_fn=lambda cid: execute_limit_order(
+                            exchange, SYMBOL, "buy", quantity, current_price,
+                            client_order_id=cid,
+                        ),
+                        before_send_fn=lambda cid: set_position(Position(
+                            entry_price=current_price, quantity=quantity,
+                            client_order_id=cid, state="pending_buy",
+                        )),
+                    )
+                    order = result["order"]
+                    if result["action"] == "blocked":
+                        # Nada foi (re)enviado neste ciclo. Se houve
+                        # intenção registrada, a posição pendente já está
+                        # persistida e o próximo ciclo reconcilia pelo
+                        # clientOrderId antes de qualquer reenvio.
+                        logger.error(
+                            "Compra bloqueada (fail-closed): %s",
+                            result["reason"],
                         )
-                        position = Position(
-                            entry_price=float(
-                                existente.get("price") or current_price
-                            ),
-                            quantity=float(
-                                existente.get("amount") or quantity
-                            ),
-                            order_id=str(existente.get("id")),
-                            state="pending_buy",
+                        notifier.error(
+                            f"Compra {SYMBOL} não enviada (reconciliação): "
+                            f"{result['reason']}"
                         )
-                        _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
-                    else:
-                        order = execute_limit_order(exchange, SYMBOL, "buy", quantity, current_price)
-                        if order is None:
-                            notifier.error(f"Falha ao enviar ordem de compra {SYMBOL}.")
-                        else:
-                            position = Position(
-                                entry_price=current_price,
-                                quantity=quantity,
-                                order_id=str(order.get("id")),
+                        if result["client_order_id"] and position.state is None:
+                            set_position(Position(
+                                entry_price=current_price, quantity=quantity,
+                                client_order_id=result["client_order_id"],
                                 state="pending_buy",
-                            )
-                            _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
+                            ))
+                    elif result["action"] == "adopted_closed":
+                        fill_price = float(
+                            order.get("average") or order.get("price")
+                            or current_price
+                        )
+                        set_position(Position(
+                            entry_price=fill_price,
+                            quantity=float(
+                                order.get("filled") or order.get("amount")
+                                or quantity
+                            ),
+                            state="open",
+                        ))
+                        logger.warning(
+                            "Compra anterior já preenchida (id=%s): posição "
+                            "adotada sem enviar outra.", order.get("id"),
+                        )
+                        notifier.trade_opened(
+                            "BUY", SYMBOL, position.quantity, fill_price
+                        )
+                    else:  # sent | adopted_open
+                        set_position(Position(
+                            entry_price=float(order.get("price") or current_price),
+                            quantity=float(order.get("amount") or quantity),
+                            order_id=str(order.get("id")),
+                            client_order_id=result["client_order_id"],
+                            state="pending_buy",
+                        ))
+                        _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
 
             # 4c. Encerramento de posição ----------------------------------
             elif position.is_open:
@@ -408,32 +608,67 @@ def run() -> None:
                         pnl_pct = (current_price / position.entry_price - 1) * 100
                         logger.info("[DRY RUN] Venda simulada (%s): %+.2f%%.", reason, pnl_pct)
                         notifier.trade_closed(reason + " (simulado)", SYMBOL, position.quantity, current_price, pnl_pct)
-                        position = Position()
+                        set_position(Position())
                     else:
-                        # Reconciliação (A22): se uma venda nossa já
-                        # está aberta na exchange, adota ela em vez de
-                        # enviar uma duplicada (mesmo caso da compra).
-                        existente = _ordem_aberta_existente(exchange, SYMBOL, "sell")
-                        if existente is not None:
-                            logger.warning(
-                                "Venda de %s já aberta na exchange (id=%s): "
-                                "adotando em vez de enviar outra.",
-                                SYMBOL,
-                                existente.get("id"),
-                            )
-                            position.order_id = str(existente.get("id"))
+                        sell_quantity = position.quantity
+                        entry_price = position.entry_price
+
+                        def _persist_pending_sell(cid: str) -> None:
                             position.state = "pending_sell"
-                            _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
-                        else:
-                            order = execute_limit_order(
-                                exchange, SYMBOL, "sell", position.quantity, current_price
+                            position.client_order_id = cid
+                            position.order_id = None
+                            persist_position()
+
+                        result = submit_order_idempotent(
+                            pipeline_conn,
+                            symbol=SYMBOL, mode=mode, side="sell",
+                            quantity=sell_quantity, price=current_price,
+                            cycle_key=cycle_key,
+                            fetch_open_orders_fn=lambda: fetch_open_orders(
+                                exchange, SYMBOL
+                            ),
+                            fetch_by_client_id_fn=lambda cid: (
+                                fetch_order_by_client_id(exchange, cid, SYMBOL)
+                            ),
+                            execute_fn=lambda cid: execute_limit_order(
+                                exchange, SYMBOL, "sell", sell_quantity,
+                                current_price, client_order_id=cid,
+                            ),
+                            before_send_fn=_persist_pending_sell,
+                        )
+                        order = result["order"]
+                        if result["action"] == "blocked":
+                            logger.error(
+                                "Venda bloqueada (fail-closed): %s",
+                                result["reason"],
                             )
-                            if order is None:
-                                notifier.error(f"Falha ao enviar ordem de venda {SYMBOL} ({reason}).")
-                            else:
-                                position.order_id = str(order.get("id"))
-                                position.state = "pending_sell"
-                                _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
+                            notifier.error(
+                                f"Venda {SYMBOL} não enviada "
+                                f"(reconciliação): {result['reason']}"
+                            )
+                            if result["client_order_id"] and position.is_open:
+                                _persist_pending_sell(result["client_order_id"])
+                        elif result["action"] == "adopted_closed":
+                            fill_price = float(
+                                order.get("average") or order.get("price")
+                                or current_price
+                            )
+                            pnl_pct = (fill_price / entry_price - 1) * 100
+                            logger.warning(
+                                "Venda anterior já preenchida (id=%s): "
+                                "posição encerrada sem enviar outra.",
+                                order.get("id"),
+                            )
+                            notifier.trade_closed(
+                                reason, SYMBOL, sell_quantity, fill_price, pnl_pct
+                            )
+                            set_position(Position())
+                        else:  # sent | adopted_open
+                            position.state = "pending_sell"
+                            position.order_id = str(order.get("id"))
+                            position.client_order_id = result["client_order_id"]
+                            persist_position()
+                            _stop_event.wait(FILL_CHECK_WAIT_SECONDS)
 
             consecutive_errors = 0
             metrics.record_cycle_ok(time.monotonic() - cycle_start)
@@ -448,8 +683,10 @@ def run() -> None:
 
         _stop_event.wait(POLL_INTERVAL_SECONDS)
 
-    # Desligamento limpo: cancela ordem pendente, se houver.
-    if position.has_pending_order and position.order_id:
+    # Desligamento limpo: cancela ordem pendente, se houver. A posição
+    # pendente CONTINUA persistida: no próximo start a reconciliação
+    # confirma o cancelamento (ou o fill) antes de qualquer ordem nova.
+    if position.has_pending_order and position.order_id and not DRY_RUN:
         logger.info("Cancelando ordem pendente %s antes de sair.", position.order_id)
         cancel_order(exchange, position.order_id, SYMBOL)
     pipeline_conn.close()

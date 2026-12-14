@@ -128,7 +128,7 @@ Edite o `.env` com suas chaves da Binance (crie em **Binance → Perfil → API 
 | `MODEL_FILE` | — | Legado: caminho de um `.h5`/`.keras` local existente |
 | `MLFLOW_MODEL_NAME` | `lstm-btc-usdt` | Nome do modelo no registro do MLflow |
 | `MLFLOW_TRACKING_URI` | — | URI de tracking; vazio = SQLite local (`mlflow.db`) |
-| `PIPELINE_DB_PATH` | `pipeline.sqlite3` | SQLite da fila + cache de candles |
+| `PIPELINE_DB_PATH` | `pipeline.sqlite3` | SQLite da fila + cache de candles + posição/intenções de ordem persistidas (por modo dry_run/testnet/mainnet) |
 | `CANDLE_CACHE_TTL_SECONDS` | `90` | TTL do cache-aside de candles, em segundos |
 | `TRADING_CAPITAL_BRL` | `100` | Capital em reais |
 | `RISK_PER_TRADE` | `0.01` | Risco por operação (1%) |
@@ -240,6 +240,9 @@ Desenvolvido por **Manoel Victor Duarte** — Transformação Digital e IA Aplic
 
 ## Próximos passos / Roadmap
 
-- Retomada de posição após reinício (hoje a posição vive em memória — risco operacional registrado em `docs/architecture.md`).
+- ~~Retomada de posição após reinício~~ — feita em 14/12/2026: posição/intenções persistidas no SQLite (`position_store.py`), reconciliação fail-closed na inicialização e `newClientOrderId` determinístico por ciclo/sinal (ver `docs/architecture.md`).
 - Smoke test da imagem Docker no CI (subir o container em DRY_RUN).
 - Alertas de divergência entre posição local e ordens abertas na exchange.
+
+
+Matriz de camadas de testes (baseline A65): [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md).

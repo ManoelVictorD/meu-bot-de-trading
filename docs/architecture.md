@@ -24,7 +24,7 @@
 - Não opera outros pares além do configurado em `SYMBOL` (padrão `BTC/USDT`).
 - Não faz alavancagem, margem, futuros ou short — apenas ordens limite spot de compra e venda.
 - Não otimiza hiperparâmetros, não faz backtest e não re-treina sozinho: o retreino é manual (`train.py`).
-- Não guarda estado entre execuções: a posição vive só em memória. Se o processo reiniciar com uma posição aberta na exchange, ela **não** é retomada automaticamente.
+- Guarda estado entre execuções: posição e intenções de ordem persistem no SQLite do pipeline (`position_store.py`), separadas por modo (dry_run/testnet/mainnet). Restart retoma a posição (stop/take) e reconcilia com a exchange antes de enviar qualquer ordem; erro de consulta é fail-closed (nenhuma ordem no ciclo).
 - Não há interface web, API REST ou dashboard — a operação é via logs e Telegram.
 
 ### 1.3 Restrições
@@ -491,8 +491,8 @@ Binance ──► fetch_ohlcv (BTC/USDT, 15m, ~160 candles)
 | Stop 1,5% / alvo 3,0% (risco:retorno 1:2) | Assimetria favorável por operação | Stops frequentes em mercado lateral; o modelo erra — stop não protege contra gap |
 | Entrada só com confirmação de fill | Evita posição "fantasma" quando a ordem não executa | Latência de um ciclo entre envio e confirmação |
 | Loop que nunca morre | Uma falha transitória (rede, API) não derruba o bot | Erro persistente pode gerar 5 ciclos de erro antes do alerta; sem supervisão externa (systemd/supervisor) o processo pode morrer sem ninguém notar |
-| Posição só em memória | Simplicidade — sem banco de dados | Reinício do processo perde a posição aberta; não há reconciliação com a exchange na inicialização |
-| Fail-open na validação de limites | Não travar o bot quando a exchange não responde `load_markets` | Ordem abaixo do mínimo pode ser enviada e rejeitada pela Binance (registrado como ERROR) |
+| Posição persistida + reconciliação fail-closed (14/12/2026) | Restart não perde stop/take nem duplica ordem; `newClientOrderId` determinístico por ciclo/sinal, intenção gravada antes do envio e consultada antes de reenviar | Depende do SQLite local íntegro (WAL + synchronous=FULL); estado corrompido ou compra aberta com posição aberta bloqueia novas ordens até resolução manual |
+| Fail-closed na validação de limites e na reconciliação | Sem limites/consulta confiável não há como provar que enviar é seguro | Ciclo sem ordem enquanto a exchange não responde; a posição aberta aguarda a reconciliação para sair |
 | ATR = média do range (não Wilder) | Fidelidade ao treinamento — mudar sem retreinar degradaria o modelo | Indicador não é o ATR "clássico"; quem ler o código sem o comentário pode achar que é bug |
 
 ### 4.4 Modelo versionado — decisão registrada (2026-12-05, revista na P1)

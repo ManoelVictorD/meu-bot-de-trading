@@ -8,6 +8,19 @@ releases publicadas; até lá, o histórico é por data (ver commits).
 
 ### Corrigido
 
+- **Posição persistida + reconciliação fail-closed (auditoria
+  quíntupla 14/12/2026):** a posição não vive mais só em memória —
+  posição e intenções de ordem persistem no SQLite do pipeline
+  (`position_store.py`), separadas por modo (dry_run/testnet/mainnet),
+  e o restart retoma stop/take reconciliando com a exchange antes de
+  enviar qualquer ordem. `fetch_open_orders` levanta
+  `ExchangeQueryError` em erro (nunca lista vazia): consulta falhando
+  = nenhuma ordem no ciclo. Toda ordem leva `newClientOrderId`
+  determinístico por ciclo/sinal, registrado antes do envio e
+  consultado antes de qualquer reenvio. Padrões `DRY_RUN=true` e
+  testnet inalterados. Testes com falha injetada e restart simulado
+  (mocks, sem rede) em `tests/test_position_store.py`.
+
 - **Segurança P0 — keras 3.11.3 → 3.16.0:** corrige os 13 alertas do
   Dependabot do keras (7 HIGH de desserialização insegura / path
   traversal no carregamento de modelos + 5 medium + 1 low). O

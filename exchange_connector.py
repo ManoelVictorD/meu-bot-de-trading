@@ -30,6 +30,14 @@ load_dotenv()
 logger = logging.getLogger("trading_bot.exchange")
 
 
+class ExchangeQueryError(RuntimeError):
+    """Consulta à exchange falhou — erro NUNCA é lista vazia/inexistência.
+
+    Quem reconcilia (``position_store``) trata isto como fail-closed:
+    nenhuma ordem nova é enviada no ciclo em que a consulta falhou.
+    """
+
+
 def get_binance_conn(*, require_keys: bool = True) -> ccxt.binance:
     """Cria a conexão autenticada com a Binance.
 
@@ -166,7 +174,12 @@ def validate_order(exchange: ccxt.binance, symbol: str, quantity: float, price: 
 
 
 def execute_limit_order(
-    exchange: ccxt.binance, symbol: str, side: str, quantity: float, price: float
+    exchange: ccxt.binance,
+    symbol: str,
+    side: str,
+    quantity: float,
+    price: float,
+    client_order_id: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     """Envia uma ordem limite e retorna o dict da ordem, ou None em caso de erro.
 
@@ -174,6 +187,14 @@ def execute_limit_order(
     envio (o bug anterior calculava ``price_str`` e não o utilizava).
     A ordem é apenas ENVIADA aqui — a confirmação de execução (fill) é
     responsabilidade do chamador, via :func:`fetch_order_status`.
+
+    ``client_order_id`` vira o ``newClientOrderId`` da Binance
+    (determinístico/idempotente, ver ``position_store``): repetir o
+    envio do mesmo ciclo com o mesmo id não cria uma segunda ordem, e
+    a ordem pode ser consultada por ele antes de qualquer reenvio.
+    Retorno None é AMBÍGUO (a exchange pode ter aceitado e a resposta
+    se perdido) — o chamador reconcilia por clientOrderId, nunca
+    reenvia no escuro.
     """
     if side not in ("buy", "sell"):
         raise ValueError(f"Lado da ordem inválido: {side!r} (esperado 'buy' ou 'sell').")
@@ -186,10 +207,17 @@ def execute_limit_order(
     try:
         quantity_str = exchange.amount_to_precision(symbol, quantity)
         price_str = exchange.price_to_precision(symbol, price)
+        params = (
+            {"newClientOrderId": client_order_id} if client_order_id else {}
+        )
         if side == "buy":
-            order = exchange.create_limit_buy_order(symbol, float(quantity_str), float(price_str))
+            order = exchange.create_limit_buy_order(
+                symbol, float(quantity_str), float(price_str), params
+            )
         else:
-            order = exchange.create_limit_sell_order(symbol, float(quantity_str), float(price_str))
+            order = exchange.create_limit_sell_order(
+                symbol, float(quantity_str), float(price_str), params
+            )
         logger.info(
             "Ordem %s enviada: %s %s a %s (id=%s).",
             side.upper(),
@@ -215,21 +243,75 @@ def fetch_order_status(exchange: ccxt.binance, order_id: str, symbol: str) -> Op
 
 
 def fetch_open_orders(exchange: ccxt.binance, symbol: str) -> list[dict[str, Any]]:
-    """Lista as ordens ABERTAS do par, ou [] em caso de falha.
+    """Lista as ordens ABERTAS do par. Erro levanta ExchangeQueryError.
 
-    Usado para reconciliar antes de enviar uma ordem nova (ver
-    ``bot_trading._ordem_aberta_existente``): se o envio anterior
-    falhou por erro de rede DEPOIS da exchange aceitar a ordem, ela
-    já está aberta — enviar outra duplicaria a posição. Uma falha
-    nesta consulta NÃO bloqueia a operação: o chamador segue o fluxo
-    normal (o risco residual é o mesmo de antes da reconciliação).
+    Fail-closed (auditoria 14/12): a versão anterior devolvia ``[]`` em
+    erro de rede/API e o chamador enviava uma ordem nova — exatamente a
+    duplicidade que a reconciliação deveria evitar. Lista vazia aqui
+    significa, com certeza, "nenhuma ordem aberta"; "não sei" é exceção.
+    Resposta malformada (não-lista ou item não-dict) também é erro:
+    filtrar em silêncio poderia esconder justamente a nossa ordem.
     """
     try:
         orders = exchange.fetch_open_orders(symbol)
-        return [o for o in (orders or []) if isinstance(o, dict)]
     except (ccxt.NetworkError, ccxt.ExchangeError) as exc:
-        logger.warning("Não foi possível listar ordens abertas de %s: %s", symbol, exc)
+        raise ExchangeQueryError(
+            f"Não foi possível listar ordens abertas de {symbol}: {exc}"
+        ) from exc
+    if orders is None:
         return []
+    if not isinstance(orders, list) or any(
+        not isinstance(o, dict) for o in orders
+    ):
+        raise ExchangeQueryError(
+            f"Resposta malformada de ordens abertas de {symbol}."
+        )
+    return orders
+
+
+def fetch_order_by_client_id(
+    exchange: ccxt.binance, client_order_id: str, symbol: str
+) -> Optional[dict[str, Any]]:
+    """Consulta uma ordem pelo ``newClientOrderId`` enviado.
+
+    Retorna o dict da ordem, ou None SOMENTE em inexistência definitiva
+    (``OrderNotFound``). Qualquer outro erro levanta
+    :class:`ExchangeQueryError` — o chamador não reenvia sem saber.
+    """
+    try:
+        order = exchange.fetch_order(
+            client_order_id, symbol, {"origClientOrderId": client_order_id}
+        )
+    except ccxt.OrderNotFound:
+        return None
+    except (ccxt.NetworkError, ccxt.ExchangeError) as exc:
+        raise ExchangeQueryError(
+            f"Consulta por clientOrderId falhou em {symbol}: {exc}"
+        ) from exc
+    if not isinstance(order, dict):
+        raise ExchangeQueryError(
+            f"Resposta malformada na consulta por clientOrderId em {symbol}."
+        )
+    return order
+
+
+def fetch_order_by_id(
+    exchange: ccxt.binance, order_id: str, symbol: str
+) -> Optional[dict[str, Any]]:
+    """Consulta uma ordem pelo id da exchange (mesmo contrato acima)."""
+    try:
+        order = exchange.fetch_order(order_id, symbol)
+    except ccxt.OrderNotFound:
+        return None
+    except (ccxt.NetworkError, ccxt.ExchangeError) as exc:
+        raise ExchangeQueryError(
+            f"Consulta da ordem {order_id} falhou em {symbol}: {exc}"
+        ) from exc
+    if not isinstance(order, dict):
+        raise ExchangeQueryError(
+            f"Resposta malformada na consulta da ordem em {symbol}."
+        )
+    return order
 
 
 def cancel_order(exchange: ccxt.binance, order_id: str, symbol: str) -> bool:

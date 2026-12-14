@@ -22,7 +22,7 @@
 | A2 | Fundos da conta Binance (spot BTC/USDT) | **Crítico.** Perda financeira direta; o capital padrão é pequeno, mas a chave não sabe disso. |
 | A3 | Token do bot do Telegram + `TELEGRAM_CHAT_ID` | Alto. Permite enviar mensagens como o bot (alertas falsos, phishing do operador) e ler o chat. |
 | A4 | Modelo LSTM registrado (`lstm-btc-usdt`, MLflow local) | Médio. Um modelo trocado gera sinais errados (operações ruins) — envenenamento de modelo. |
-| A5 | Estado da posição (em memória) + logs (`bot.log`) | Médio. Logs podem vazar chaves se a redação falhar; a posição perdida no restart pode deixar ordem órfã — mitigada em parte pela reconciliação de ordens abertas antes de enviar (ver §10): ordens ABERTAS órfãs são adotadas em vez de duplicadas, mas uma posição PREENCHIDA e desconhecida (BTC em carteira sem registro) continua sem reconciliação no restart. |
+| A5 | Estado da posição (SQLite local, por modo) + logs (`bot.log`) | Médio. Logs podem vazar chaves se a redação falhar. Posição/intenções persistidas (`position_store.py`, WAL + synchronous=FULL) e reconciliação fail-closed na inicialização (ver §10): restart retoma stop/take, adota ordem órfã em vez de duplicar e não envia nada enquanto a consulta à exchange falhar. |
 | A6 | Código-fonte e histórico do Git | Médio. Vazamento de chave no histórico compromete a chave para sempre (é preciso revogar, não apagar). |
 
 Fora de escopo: a segurança da própria Binance, do Telegram e do GitHub
@@ -218,12 +218,18 @@ pertinentes + §3) e correções aplicadas:
   _ordem_aberta_existente` — antes de enviar uma compra ou venda
   real (não-DRY_RUN), o bot verifica se já existe uma ordem aberta
   do mesmo par e lado e a adota em vez de duplicar (o envio anterior
-  pode ter falhado por rede depois de aceito). Se a consulta falhar,
-  o fluxo segue como antes. Testes em
-  `tests/test_exchange_connector.py`. **Restante:** a posição
-  PREENCHIDA e desconhecida após um restart (BTC em carteira sem
-  registro em memória) continua sem reconciliação — exige posição
-  persistida + reconciliação na inicialização (ver A5).
+  pode ter falhado por rede depois de aceito). **Atualizado
+  14/12/2026 (auditoria quíntupla):** posição e intenções de ordem
+  persistem no SQLite do pipeline, separadas por modo
+  (dry_run/testnet/mainnet); a reconciliação roda na inicialização
+  (pendente consultada por clientOrderId/id, aberta retomada,
+  órfã adotada) e é **fail-closed** — `fetch_open_orders` levanta
+  `ExchangeQueryError` em erro (nunca lista vazia) e nenhuma ordem
+  sai no ciclo. Toda ordem leva `newClientOrderId` determinístico
+  por ciclo/sinal, com a intenção gravada antes do envio e
+  consultada antes de qualquer reenvio. Testes com falha injetada
+  e restart simulado em `tests/test_position_store.py` e
+  `tests/test_exchange_connector.py` (mocks, sem rede).
 - **Permissões mínimas do CI (A23)**: `security-events: write` só
   no job `codeql`; demais jobs com `contents: read` (e o
   `scorecard.yml` com as quatro permissões no job `analysis`).

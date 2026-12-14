@@ -34,7 +34,7 @@ exceção que pare o bot no meio de um ciclo.
 | 18 | Exceção de rede da exchange no meio do ciclo | Seguro: o ciclo registra o erro e continua no próximo (não trava o bot). |
 | 19 | Modelo com `predict` retornando array vazio / `None` | Seguro: tratado como ausência de sinal (HOLD), sem exceção. |
 | 20 | `pred_price` como string `"123.45"` | Seguro: rejeitado pela checagem de tipo/finitude antes do uso. |
-| 21 | Múltiplas ordens iguais no mesmo ciclo | Seguro: a reconciliação (`_ordem_aberta_existente`) adota a ordem aberta em vez de duplicar. |
+| 21 | Múltiplas ordens iguais no mesmo ciclo / restart com posição / consulta falhando | Seguro (14/12/2026): posição/intenções persistidas por modo, `newClientOrderId` determinístico consultado antes de reenviar, reconciliação fail-closed (erro de consulta = nenhuma ordem no ciclo). Testes: `tests/test_position_store.py`. |
 | 22 | `DRY_RUN` com valores hostis | Seguro: nenhum envio real acontece; os mesmos vetores 1–4 se aplicam ao caminho simulado. |
 
 ## Correções aplicadas (2026-12-07)
