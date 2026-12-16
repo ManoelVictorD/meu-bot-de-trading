@@ -48,3 +48,20 @@ nomeado com dono e prazo. Camada com GAP não é conformidade declarada.
 | Firmware/HIL | N/A | sem firmware/hardware |
 
 GAPs abertos nesta data: Carga, Estresse, Soak, Spike, Pentest, Mutação, Property-based, Migração/dados, i18n.
+
+## Elevação onda 12 — piso v2.28 não-visual (16/12/2026)
+
+Sem UI (axe/visual/monolito/innerHTML N/A por superfície inexistente).
+Ferramenta real, ratchet medido:
+
+- Coverage com threshold bloqueante no CI (`python -m coverage run -m
+  pytest` + `coverage report`, .coveragerc): medido 69%, fail_under 67
+  (ratchet; meta subir a cada passada).
+- Mutação dirigida (`scripts/mutation_check.py`, workflow semanal
+  `mutacao.yml`, actions por SHA + actions.lock): 3 mutantes em
+  strategy.py, break 100% — mortos localmente 3/3.
+- Performance budget (`scripts/perf_budget.py` no CI): medido em
+  scripts/perf-budget.json (+15% ratchet).
+- Frescor: candles ao vivo com cache TTL 90s; mecanismo
+  `scripts/check_frescor.py` + workflow semanal `frescor-dados.yml`.
+- Snapshot local sincronizado com o HEAD final (clone com .git).

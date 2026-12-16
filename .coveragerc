@@ -1,0 +1,16 @@
+# Elevação onda 12 (16/12/2026, piso A82): coverage medido 69% —
+# fail_under 67 é o ratchet bloqueante no CI (meta subir a cada passada;
+# bot_trading.py/train.py são entrypoints de operação, fora da fonte).
+[run]
+source = .
+branch = True
+omit =
+    tests/*
+    fuzz/*
+    train.py
+    bot_trading.py
+    scripts/*
+
+[report]
+fail_under = 67
+show_missing = True

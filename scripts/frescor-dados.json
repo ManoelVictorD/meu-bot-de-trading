@@ -1,0 +1,14 @@
+{
+  "itens": [
+    {
+      "nome": "candles-cache-ttl",
+      "fonte": "Candles ao vivo da exchange; cache-aside TTL padrão 90s (pipeline.py/bot_trading.py)",
+      "atualizado_em": "2026-12-16",
+      "validadeDias": 180,
+      "contemEm": {
+        "arquivo": "bot_trading.py",
+        "trecho": "CANDLE_CACHE_TTL_SECONDS"
+      }
+    }
+  ]
+}

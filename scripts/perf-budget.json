@@ -1,0 +1,13 @@
+{
+  "paths": [
+    "strategy.py",
+    "pipeline.py",
+    "position_store.py",
+    "data_handler.py",
+    "exchange_connector.py",
+    "model_safety.py",
+    "utils.py"
+  ],
+  "maxBytes": 101005,
+  "nota": "medido 87830 bytes em 16/12/2026 +15% ratchet; meta: reduzir"
+}

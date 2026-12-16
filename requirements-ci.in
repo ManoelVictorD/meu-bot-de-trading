@@ -1,3 +1,4 @@
 bandit
 pip-audit
 pytest
+coverage==7.18.0

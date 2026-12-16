@@ -57,7 +57,11 @@ jobs:
           pip install --require-hashes -r requirements-ci.txt
 
       - name: Run tests
-        run: python -m pytest tests/ -q
+        run: |
+          python -m coverage run -m pytest tests/ -q
+          python -m coverage report
+          python scripts/perf_budget.py
+          python scripts/check_frescor.py
 
   # ---------------------------------------------------------------------------
   # Bandit — análise estática de segurança do código Python.
