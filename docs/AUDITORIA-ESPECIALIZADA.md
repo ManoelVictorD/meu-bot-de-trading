@@ -20,3 +20,19 @@ ambiente completo).
 | AUD-07 | PASSA | fluxo dados→indicadores→sinal→ordem→stop/take-profit exercido nos testes de pipeline/estratégia/posições |
 | AUD-08 | PASSA | referência→decisão→evidência: docs/architecture.md LSTM 90x3/EMA20/ATR → strategy.py; CCXT/Binance → exchange_connector.py com limites; MLflow champion → model_registry.py |
 | AUD-09 | NÃO PASSA | aguardando cético independente (outro agente re-audita do zero; sem autoaprovação) |
+
+## AUD-09 — cético independente (17/12/2026)
+
+Independência: agente diferente do auditor/construtor do lote; fonte viva
+conferida antes da leitura dos vereditos AUD-01..08 (tarball do HEAD remoto,
+captura própria, suíte própria), folha de contato desktop+mobile olhada
+procurando gêmeo/arquétipo repetido não apontado.
+Evidência: `hidden_files/auditoria-especializada-2026-12-17-0530/evidencia/cetico-c/`.
+Tentativas de refutação: (1) AUD-01/02/04/05 N/A — conferido no tarball:
+nenhum HTML/interface renderizada (bot CLI/Telegram), N/A é por superfície
+inexistente, não por conveniência — não prospera. (2) AUD-03/06/07 suíte
+própria pytest 142 passed, 3 skipped, 11 subtests — verde, acima dos 126
+registrados pelo auditor. (3) segredo hardcoded 0 por grep em todo o repo.
+Folha de contato: sem captura, coerente com a ausência de UI.
+Nenhuma refutação prosperou.
+| AUD-09 | PASSA | cético independente: N/A de UI confirmado na fonte, pytest próprio 142 verdes, nenhuma refutação prosperou |
