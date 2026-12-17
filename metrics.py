@@ -35,7 +35,7 @@ métricas desabilitadas. Ver ``tests/test_metrics.py``.
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Any, Optional
 
 from time_utils import now_ms
 
@@ -50,7 +50,7 @@ _cache_hits_seen = 0
 _cache_misses_seen = 0
 
 
-def _build_metrics(prometheus_client) -> tuple[dict, object]:
+def _build_metrics(prometheus_client) -> tuple[dict, Any]:
     """Cria os objetos de métrica num Registry próprio (só chamado com o
     servidor habilitado).
 
