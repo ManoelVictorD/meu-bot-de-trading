@@ -175,7 +175,7 @@ def calculate_quantity(
             # Decimal lê também notação científica ("6e-05" -> passo 1e-5);
             # contar casas pela string zerava a quantidade nesse caso.
             expoente = Decimal(precise_str).as_tuple().exponent
-            decimals = max(0, -expoente)
+            decimals = max(0, -expoente) if isinstance(expoente, int) else 0
             step = Decimal(1).scaleb(-decimals)
             quantity = float(
                 Decimal(str(raw_quantity)).quantize(step, rounding=ROUND_FLOOR)

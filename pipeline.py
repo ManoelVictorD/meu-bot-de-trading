@@ -225,6 +225,7 @@ class IngestionQueue:
             (json.dumps(payload), now_ms()),
         )
         self._conn.commit()
+        assert cursor.lastrowid is not None
         return int(cursor.lastrowid)
 
     def pending_count(self) -> int:

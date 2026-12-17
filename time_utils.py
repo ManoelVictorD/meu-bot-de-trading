@@ -102,7 +102,7 @@ def exchange_timestamp_to_ms(value: object) -> int:
     ):
         raise ValueError(f"Timestamp de candle inválido: {value!r}.")
     try:
-        epoch_ms = int(value)  # type: ignore[arg-type]
+        epoch_ms = int(value)  # type: ignore[call-overload]
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"Timestamp de candle inválido: {value!r}.") from exc
     if epoch_ms < 1_000_000_000_000:

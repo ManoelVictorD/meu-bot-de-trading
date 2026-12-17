@@ -434,7 +434,7 @@ def run() -> None:
                 # qualquer outra coisa; erro mantém pendente (fail-closed).
                 if not position.order_id and position.client_order_id:
                     try:
-                        found = fetch_order_by_client_id(
+                        found: object = fetch_order_by_client_id(
                             exchange, position.client_order_id, SYMBOL
                         )
                     except Exception as exc:  # noqa: BLE001 - fail-closed

@@ -483,18 +483,18 @@ def submit_order_idempotent(
     ):
         return {"action": "blocked", "order": None, "client_order_id": None,
                 "reason": "resposta malformada de ordens abertas"}
-    for order in open_orders:
-        if str(order.get("side", "")).lower() == side:
-            cid = _order_client_id(order)
+    for order_atual in open_orders:
+        if str(order_atual.get("side", "")).lower() == side:
+            cid = _order_client_id(order_atual)
             if cid:
                 record_order_intent(
                     conn, client_order_id=cid, symbol=symbol, mode=mode,
                     side=side, cycle_key=cycle_key,
-                    quantity=float(order.get("amount") or quantity),
-                    price=float(order.get("price") or price),
+                    quantity=float(order_atual.get("amount") or quantity),
+                    price=float(order_atual.get("price") or price),
                 )
-                update_order_intent(conn, cid, status="open", order_id=order.get("id"))
-            return {"action": "adopted_open", "order": order,
+                update_order_intent(conn, cid, status="open", order_id=order_atual.get("id"))
+            return {"action": "adopted_open", "order": order_atual,
                     "client_order_id": cid, "reason": ""}
 
     # 2) Id determinístico do ciclo; tentativa avança só sobre
@@ -515,7 +515,7 @@ def submit_order_idempotent(
     #    (a exchange pode ter aceitado): a intenção fica não resolvida
     #    e o próximo ciclo consulta por clientOrderId antes de reenviar.
     try:
-        order = execute_fn(client_order_id)
+        order: dict[str, Any] | None = execute_fn(client_order_id)
     except Exception as exc:  # noqa: BLE001 - ambíguo, fail-closed
         logger.error("Envio ambíguo (%s %s): %s", side, symbol, exc)
         return {"action": "blocked", "order": None,

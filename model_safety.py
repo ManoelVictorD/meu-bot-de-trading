@@ -183,10 +183,9 @@ def read_model_config(model_path: str) -> dict:
             bruto = fh.attrs.get("model_config")
             if bruto is None:
                 raise ValueError(f"Artefato .h5 sem model_config: {model_path}")
-            if isinstance(bruto, bytes):
-                bruto = bruto.decode("utf-8")
+            texto = bruto.decode("utf-8") if isinstance(bruto, bytes) else str(bruto)
             try:
-                return json.loads(bruto)
+                return json.loads(texto)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"model_config inválido em {model_path}") from exc
     raise ValueError(

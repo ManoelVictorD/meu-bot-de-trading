@@ -1,0 +1,8 @@
+# Configuração de qualidade (A107, fechamento 17/12/2026): mypy real
+# sobre os módulos de produção, executado no CI e reprovando se falhar.
+# Imports de terceiros sem stub são ignorados por módulo; o código do
+# repositório é conferido por inteiro.
+[tool.mypy]
+python_version = "3.12"
+strict = false
+ignore_missing_imports = true

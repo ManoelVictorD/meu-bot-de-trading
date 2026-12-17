@@ -2,3 +2,4 @@ bandit
 pip-audit
 pytest
 coverage==7.18.0
+mypy==1.19.0

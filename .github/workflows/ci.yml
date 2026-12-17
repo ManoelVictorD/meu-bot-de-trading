@@ -56,6 +56,9 @@ jobs:
           pip install --require-hashes -r requirements.lock
           pip install --require-hashes -r requirements-ci.txt
 
+      - name: Typecheck (mypy, A107)
+        run: mypy bot_trading.py data_handler.py exchange_connector.py metrics.py model.py model_registry.py model_safety.py pipeline.py position_store.py strategy.py telegram_notifier.py time_utils.py train.py utils.py
+
       - name: Run tests
         run: |
           python -m coverage run -m pytest tests/ -q
