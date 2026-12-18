@@ -162,3 +162,4 @@ dependencies:
         repo_id: 985558803
         uses:
             - 'github/codeql-action@33d7b85da1a04171e211befe2c739303b9a4c066'
+# release.yml/yaml de cada ação no commit fixado. Validado localmente

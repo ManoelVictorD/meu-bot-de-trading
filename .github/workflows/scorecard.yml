@@ -12,6 +12,9 @@ on:
   schedule:
     - cron: "0 6 * * 1" # segundas, 06:00 UTC
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 # Permissões mínimas no job (A23, pente fino final 2026-12-06): as
 # quatro permissões que antes eram top-level vivem agora no job
