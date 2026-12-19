@@ -122,32 +122,36 @@ jobs:
   # é Python puro, não há etapa de compilação.
   # ---------------------------------------------------------------------------
   codeql:
+    name: CodeQL (security-extended ${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 30 # CG-010: todo job tem timeout
     permissions:
+      actions: read
       contents: read
-      security-events: write  # CodeQL precisa enviar resultados para a aba Security
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Onda G5 (2026-12-19): toda linguagem com código no repo entra
+        # na matriz CodeQL com categoria própria; analisar só a
+        # principal deixava a outra sem SAST e alertas sem fechamento.
+        language: [javascript-typescript, python]
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - name: Inicializar CodeQL (security-extended)
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
         with:
-          languages: python
-          # Queries estendidas (camada adicional 2026-12-06): cobre
-          # mais padrões que o conjunto padrão, sem remover o Semgrep.
+          languages: ${{ matrix.language }}
           queries: security-extended
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934
+      - name: Analisar com CodeQL
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          category: "/language:${{ matrix.language }}"
 
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
-
-  # ---------------------------------------------------------------------------
-  # Gitleaks — varredura de segredos no histórico e no worktree.
-  # fetch-depth: 0 é necessário para varrer o histórico completo.
-  # ---------------------------------------------------------------------------
   gitleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 15 # CG-010: todo job tem timeout
