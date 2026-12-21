@@ -122,9 +122,11 @@ class _Manipulador(BaseHTTPRequestHandler):
 
 def _buscar_com_retry(url, tentativas=3, timeout=0.12):
     ultimo = None
+    if not url.startswith("http://127.0.0.1:"):
+        raise ValueError("injecao de falha so contra servidor local do teste")
     for _ in range(tentativas):
         try:
-            with urllib.request.urlopen(url, timeout=timeout) as resposta:  # noqa: S310 - URL local do proprio teste
+            with urllib.request.urlopen(url, timeout=timeout) as resposta:  # noqa: S310 # nosec B310 - URL local validada acima
                 return json.loads(resposta.read())
         except Exception as exc:  # timeout, corte e HTTP viram retry limitado
             ultimo = exc
