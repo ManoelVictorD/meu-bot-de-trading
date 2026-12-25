@@ -48,3 +48,10 @@ wheel==0.48.0
 cryptography==50.0.2
 typing_extensions==4.13.2
 packaging==25.0
+# pillow fixado como transitiva de matplotlib/tensorboard: o
+# CVE-2026-137940 afeta até 13.0.0, última versão no PyPI em
+# 2026-12-25, sem correção publicada. Nenhum módulo importa PIL,
+# com guarda em tests/test_pillow_imagemath_guard.py. Ao sair a
+# versão corrigida, subir este pin e o do lock e remover o ignore
+# do pip-audit no CI, na mesma passada.
+pillow==13.0.0

@@ -207,8 +207,17 @@ jobs:
       - name: Install pip-audit
         run: pip install --require-hashes -r requirements-ci.txt
 
+      # CVE-2026-137940 (Pillow até 13.0.0, ImageMath): em
+      # 2026-12-25 não existe versão corrigida publicada, 13.0.0 é a
+      # última no PyPI, e nenhum módulo importa PIL, com guarda
+      # executável em tests/test_pillow_imagemath_guard.py. O ignore
+      # é só deste CVE e expira sozinho: o script abaixo reprova o
+      # job assim que sair Pillow mais novo, até o pin subir e o
+      # ignore sair. Ver SECURITY.md, seção "Dependências".
+      - name: Expirar ignore do Pillow quando sair correção
+        run: python scripts/check_pillow_patch_disponivel.py
       - name: Audit requirements.txt
-        run: pip-audit -r requirements.txt --desc
+        run: pip-audit -r requirements.txt --desc --ignore-vuln CVE-2026-137940
 
   # ---------------------------------------------------------------------------
   # Trivy — varredura de vulnerabilidades da imagem Docker (ver Dockerfile).

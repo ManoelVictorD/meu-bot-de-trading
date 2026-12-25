@@ -8,6 +8,14 @@ releases publicadas; até lá, o histórico é por data (ver commits).
 
 ### Corrigido
 
+- **CVE-2026-137940 do Pillow sem correção publicada (auditoria
+  quíntupla 25/12/2026):** o pip-audit reprovava o CI pelo Pillow
+  13.0.0 transitivo de matplotlib e tensorboard, última versão no
+  PyPI e ainda afetada. O pin entrou explícito em
+  `requirements.txt`, igual ao do lock. Nenhum módulo importa `PIL`,
+  com guarda executável nova, e o ignore do pip-audit vale só para
+  este CVE, expirando sozinho quando sair versão corrigida.
+
 - **Posição persistida + reconciliação fail-closed (auditoria
   quíntupla 14/12/2026):** a posição não vive mais só em memória —
   posição e intenções de ordem persistem no SQLite do pipeline

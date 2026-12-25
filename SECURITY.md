@@ -115,6 +115,17 @@ qualquer detalhe.
   projeto — reporte pelo mesmo canal acima.
 - O CI roda Bandit, Semgrep, CodeQL, Gitleaks e Trivy (imagem Docker)
   a cada push/PR (`.github/workflows/ci.yml`).
+- **CVE-2026-137940 (Pillow, 2026-12-25):** o CVE afeta Pillow até
+  13.0.0, na divisão e no módulo do `ImageMath` com operando -1 sobre
+  imagem de modo `I` de TIFF forjado, derrubando o processo. Em
+  2026-12-25 não há versão corrigida publicada: 13.0.0 é a última no
+  PyPI. Mitigação aplicada: nenhum módulo do projeto importa `PIL`,
+  pois o Pillow é só transitivo de matplotlib e tensorboard, com
+  guarda executável em `tests/test_pillow_imagemath_guard.py`
+  reprovando qualquer uso de `PIL` ou `ImageMath`. O pip-audit ignora
+  só este CVE e o script `scripts/check_pillow_patch_disponivel.py`
+  reprova o CI assim que sair Pillow mais novo, até o pin subir e o
+  ignore ser removido.
 - Modelo de ameaça e runbook operacional: `docs/THREAT-MODEL.md` e
   `docs/runbook-chaves.md` (criação sem saque, whitelist de IP,
   rotação a cada 90 dias, kill-switch, resposta a incidente).
