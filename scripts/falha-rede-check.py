@@ -72,9 +72,15 @@ def buscar_com_retry(url: str, timeout: float) -> bytes:
         raise FalhaDeRedeVisivel(f"URL fora da allowlist local: {url}")
     ultimo_erro: Exception | None = None
     for tentativa in range(1, TENTATIVAS_MAX + 1):
+        # Abridor restrito: só o handler HTTP existe, então file://
+        # e qualquer outro esquema são impossíveis por construção,
+        # além da allowlist 127.0.0.1 conferida acima.
+        abridor = urllib.request.OpenerDirector()
+        abridor.add_handler(urllib.request.HTTPHandler())
+        abridor.add_handler(urllib.request.HTTPDefaultErrorHandler())
+        abridor.add_handler(urllib.request.HTTPErrorProcessor())
         try:
-            # nosemgrep: dynamic-urllib-use-detected (allowlist acima)
-            with urllib.request.urlopen(url, timeout=timeout) as resp:
+            with abridor.open(url, timeout=timeout) as resp:
                 return resp.read()
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as erro:
             ultimo_erro = erro
