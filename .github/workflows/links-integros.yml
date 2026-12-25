@@ -1,0 +1,40 @@
+# Integridade de links da vitrine (baseline A174): destino interno,
+# âncora, imagem e URL externa sem link morto, provado por ferramenta
+# executável versionada no repositório, com fixture de link quebrado
+# no auto-teste. Externo fora do ar tem novas tentativas registradas
+# e vira aviso explícito; link interno morto sempre reprova.
+# URL de canário nunca é acessada, só reconhecida com registro.
+name: Links íntegros (A174)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  links-integros:
+    name: Links íntegros (check-links)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Provar o detector com fixture de link quebrado
+        run: python3 scripts/check-links.py --self-test
+      - name: Conferir links internos, âncoras, imagens e externos
+        run: python3 scripts/check-links.py --retries 3
+      - name: Injeção de falha de rede (latência, corte e timeout)
+        run: python3 scripts/falha-rede-check.py
