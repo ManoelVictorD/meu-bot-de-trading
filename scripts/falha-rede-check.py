@@ -40,17 +40,18 @@ class Manipulador(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):  # noqa: N802 nome da biblioteca padrão
-        if self.path == "/latencia":
+        alvo = self.path
+        if alvo == "/latencia":
             time.sleep(0.4)  # toxic de latência simulado
             corpo = b'{"ok": true, "via": "latencia"}'
-        elif self.path == "/corte":
+        elif alvo == "/corte":
             if Manipulador.cortes_restantes > 0:
                 Manipulador.cortes_restantes -= 1
                 self.connection.shutdown(socket.SHUT_RDWR)
                 self.connection.close()
                 return
             corpo = b'{"ok": true, "via": "apos_corte"}'
-        elif self.path == "/lento":
+        elif alvo == "/lento":
             time.sleep(3)  # além do timeout declarado do cliente
             corpo = b'{"ok": true, "via": "tarde_demais"}'
         else:
@@ -66,10 +67,15 @@ class Manipulador(http.server.BaseHTTPRequestHandler):
 
 def buscar_com_retry(url: str, timeout: float) -> bytes:
     """Retry com limite; esgotado o limite, falha visível nomeada."""
+    # Allowlist SSRF: este verificador só fala com o servidor local
+    # descartável que ele mesmo subiu em 127.0.0.1, nunca com a rede.
+    if not url.startswith("http://127.0.0.1:"):
+        raise FalhaDeRedeVisivel(f"URL fora da allowlist local: {url}")
     ultimo_erro: Exception | None = None
     for tentativa in range(1, TENTATIVAS_MAX + 1):
         try:
-            with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 URL local do próprio teste
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+            with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 allowlist 127.0.0.1 acima
                 return resp.read()
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as erro:
             ultimo_erro = erro
@@ -101,7 +107,9 @@ def main() -> int:
         except FalhaDeRedeVisivel:
             decorrido = time.monotonic() - inicio
             if decorrido > 5:
-                falhas.append(f"timeout demorou demais para falhar visível: {decorrido:.1f}s")
+                falhas.append(
+                    f"timeout demorou demais para falhar visível: {decorrido:.1f}s"
+                )
     finally:
         servidor.shutdown()
         servidor.server_close()

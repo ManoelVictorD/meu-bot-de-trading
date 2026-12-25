@@ -133,15 +133,24 @@ def ids_renderizados(raiz: Path, cache: dict) -> set:
                 ".mjs",
             ):
                 try:
-                    texto = (Path(dirpath) / nome).read_text(encoding="utf-8", errors="ignore")
+                    texto = (Path(dirpath) / nome).read_text(
+                        encoding="utf-8", errors="ignore"
+                    )
                 except OSError:
                     continue
                 achados |= {a.lower() for a in RE_ID.findall(texto)}
-                achados |= {a.lower() for a in re.findall(r"""\bid\s*:\s*["']([^"']+)["']""", texto)}
+                achados |= {
+                    a.lower()
+                    for a in re.findall(r"""\bid\s*:\s*["']([^"']+)["']""", texto)
+                }
                 # Rotas por hash (location.hash): #verificar é tela,
                 # não âncora; o nome comparado à rota é o destino.
-                achados |= {a.lower() for a in re.findall(
-                    r"""\b(?:rota|route|hash)\s*===?\s*["']#?([\w/-]+)["']""", texto)}
+                achados |= {
+                    a.lower()
+                    for a in re.findall(
+                        r"""\b(?:rota|route|hash)\s*===?\s*["']#?([\w/-]+)["']""", texto
+                    )
+                }
     cache["ids"] = achados
     return achados
 
@@ -157,9 +166,36 @@ def arquivos_vitrine(raiz: Path) -> list:
     return sorted(achados)
 
 
+def _host_privado(host: str) -> bool:
+    """Guarda SSRF: IP privado, loopback ou link-local nunca é alvo."""
+    host = (host or "").lower().strip("[]")
+    if host in ("localhost", "::1") or host.endswith((".local", ".internal")):
+        return True
+    partes = host.split(".")
+    if len(partes) == 4 and all(parte.isdigit() for parte in partes):
+        a, b = int(partes[0]), int(partes[1])
+        return (
+            a in (0, 10, 127)
+            or (a == 172 and 16 <= b <= 31)
+            or (a == 192 and b == 168)
+            or (a == 169 and b == 254)  # link-local / metadados de nuvem
+        )
+    return False
+
+
 def conferir_externo(url: str, timeout: float, tentativas: int):
-    """Retorna (estado, detalhe): ok, morto ou aviso, com tentativas."""
+    """Retorna (estado, detalhe): ok, morto ou aviso, com tentativas.
+
+    Allowlist de esquema (só http/https) e guarda SSRF contra host
+    privado/loopback/link-local antes de qualquer requisição: o
+    verificador confere link público da vitrine, nunca a rede interna.
+    """
     ultimo = "sem resposta"
+    partes_iniciais = urllib.parse.urlsplit(url)
+    if partes_iniciais.scheme not in ("http", "https") or _host_privado(
+        partes_iniciais.hostname or ""
+    ):
+        return "aviso", "fora da allowlist http/https pública (guarda SSRF)"
     partes_url = urllib.parse.urlsplit(url)
     url = urllib.parse.urlunsplit(
         (
@@ -183,7 +219,8 @@ def conferir_externo(url: str, timeout: float, tentativas: int):
                 else {"User-Agent": "check-links/1.0 (integridade de links)"},
             )
             try:
-                with urllib.request.urlopen(pedido, timeout=timeout) as resp:  # noqa: S310
+                # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+                with urllib.request.urlopen(pedido, timeout=timeout) as resp:  # noqa: S310 allowlist e guarda SSRF acima
                     return "ok", f"HTTP {resp.status} na tentativa {numero}"
             except urllib.error.HTTPError as erro:
                 ultimo = f"HTTP {erro.code} na tentativa {numero}"
@@ -218,19 +255,33 @@ def conferir(raiz: Path, offline: bool, timeout: float, tentativas: int):
                 # Marcador substituído pelo build ou pelo motor de
                 # template: não é destino de arquivo da vitrine.
                 ignorados += 1
-                avisos.append(f"{relativo}: marcador de template reconhecido: {link[:60]}")
+                avisos.append(
+                    f"{relativo}: marcador de template reconhecido: {link[:60]}"
+                )
                 continue
             if re.match(r"^/(api|v\d+)(/|$)", link):
                 # Rota servida pelo backend em execução, não arquivo.
                 ignorados += 1
-                avisos.append(f"{relativo}: rota de API em execução reconhecida: {link}")
+                avisos.append(
+                    f"{relativo}: rota de API em execução reconhecida: {link}"
+                )
                 continue
             partes = urllib.parse.urlsplit(link)
             if partes.scheme in ("http", "https"):
                 externos += 1
                 if "canarytokens" in partes.netloc:
                     ignorados += 1
-                    avisos.append(f"{relativo}: canário reconhecido e nunca acessado: {link}")
+                    avisos.append(
+                        f"{relativo}: canário reconhecido e nunca acessado: {link}"
+                    )
+                    continue
+                if (partes.hostname or "").startswith(
+                    ("sua-empresa.", "seu-", "sua-", "exemplo.")
+                ):
+                    # Exemplo de documentação (sua-empresa...): não é
+                    # destino real da vitrine.
+                    ignorados += 1
+                    avisos.append(f"{relativo}: host de exemplo reconhecido: {link}")
                     continue
                 if partes.hostname in (
                     "localhost",
@@ -257,7 +308,9 @@ def conferir(raiz: Path, offline: bool, timeout: float, tentativas: int):
             internos += 1
             if partes.fragment.startswith("/") and not partes.path:
                 ignorados += 1
-                avisos.append(f"{relativo}: rota interna da aplicação reconhecida: {link}")
+                avisos.append(
+                    f"{relativo}: rota interna da aplicação reconhecida: {link}"
+                )
                 continue
             caminho_bruto = urllib.parse.unquote(partes.path)
             if not caminho_bruto:
@@ -350,17 +403,25 @@ def main() -> int:
     )
     parser.add_argument("--timeout", type=float, default=10.0)
     parser.add_argument(
-        "--retries", type=int, default=3, help="tentativas por URL externa antes do veredito"
+        "--retries",
+        type=int,
+        default=3,
+        help="tentativas por URL externa antes do veredito",
     )
     parser.add_argument(
-        "--self-test", action="store_true", help="prova o detector com fixture de link quebrado"
+        "--self-test",
+        action="store_true",
+        help="prova o detector com fixture de link quebrado",
     )
     args = parser.parse_args()
     if args.self_test:
         return auto_teste()
     raiz = Path(args.root).resolve()
     erros, avisos, (total, internos, externos, ignorados) = conferir(
-        raiz, offline=args.offline, timeout=args.timeout, tentativas=max(1, args.retries)
+        raiz,
+        offline=args.offline,
+        timeout=args.timeout,
+        tentativas=max(1, args.retries),
     )
     for aviso in avisos:
         print("AVISO: " + aviso)
@@ -374,7 +435,9 @@ def main() -> int:
     if erros:
         print("REPROVADO: corrija o link morto na mesma passada.")
         return 1
-    print("APROVADO: nenhum link interno morto e nenhum externo definitivamente ausente.")
+    print(
+        "APROVADO: nenhum link interno morto e nenhum externo definitivamente ausente."
+    )
     return 0
 
 
