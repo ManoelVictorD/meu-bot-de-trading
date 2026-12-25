@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Injeção de falha de rede repetível (baseline A132).
 
 Equivalente gratuito e sem dependência externa ao toxiproxy para a
@@ -39,7 +38,7 @@ class Manipulador(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):  # silêncio: saída é só o veredito
         pass
 
-    def do_GET(self):  # noqa: N802 nome da biblioteca padrão
+    def do_GET(self):
         alvo = self.path
         if alvo == "/latencia":
             time.sleep(0.4)  # toxic de latência simulado
@@ -74,8 +73,8 @@ def buscar_com_retry(url: str, timeout: float) -> bytes:
     ultimo_erro: Exception | None = None
     for tentativa in range(1, TENTATIVAS_MAX + 1):
         try:
-            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-            with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 allowlist 127.0.0.1 acima
+            # nosemgrep: dynamic-urllib-use-detected (allowlist acima)
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
                 return resp.read()
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as erro:
             ultimo_erro = erro

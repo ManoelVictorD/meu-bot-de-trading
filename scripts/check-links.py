@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Integridade de links da vitrine (baseline A174).
 
 Valida, sem dependência externa e sem custo, os links e imagens de
@@ -28,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import html as html_mod
+import http.client
 import os
 import re
 import sys
@@ -55,11 +55,11 @@ IGNORAR_DIRETORIOS = {
 }
 EXTENSOES = {".md", ".markdown", ".html", ".htm"}
 RE_MD_LINK = re.compile(r"!?\[[^\]]*\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+\"[^\"]*\")?\s*\)")
-RE_MD_REF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(<[^>]+>|\S+)", re.M)
-RE_HTML = re.compile(r"""(?:href|src)\s*=\s*["']([^"']+)["']""", re.I)
-RE_TITULO = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.M)
-RE_ID = re.compile(r"""(?:id|name)\s*=\s*["']([^"']+)["']""", re.I)
-RE_CODIGO = re.compile(r"```.*?```|~~~.*?~~~|`[^`\n]*`", re.S)
+RE_MD_REF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(<[^>]+>|\S+)", re.MULTILINE)
+RE_HTML = re.compile(r"""(?:href|src)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+RE_TITULO = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
+RE_ID = re.compile(r"""(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+RE_CODIGO = re.compile(r"```.*?```|~~~.*?~~~|`[^`\n]*`", re.DOTALL)
 RE_URL_SOLTA = re.compile(r"https?://[^\s)\]<>\"'`]+")
 
 
@@ -208,7 +208,7 @@ def conferir_externo(url: str, timeout: float, tentativas: int):
     )
     for numero in range(1, tentativas + 1):
         for metodo in ("HEAD", "GET"):
-            pedido = urllib.request.Request(  # noqa: S310 esquema http/https validado na extração
+            pedido = urllib.request.Request(
                 url,
                 method=metodo,
                 headers={
@@ -219,8 +219,8 @@ def conferir_externo(url: str, timeout: float, tentativas: int):
                 else {"User-Agent": "check-links/1.0 (integridade de links)"},
             )
             try:
-                # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-                with urllib.request.urlopen(pedido, timeout=timeout) as resp:  # noqa: S310 allowlist e guarda SSRF acima
+                # nosemgrep: dynamic-urllib-use-detected (allowlist acima)
+                with urllib.request.urlopen(pedido, timeout=timeout) as resp:
                     return "ok", f"HTTP {resp.status} na tentativa {numero}"
             except urllib.error.HTTPError as erro:
                 ultimo = f"HTTP {erro.code} na tentativa {numero}"
@@ -231,7 +231,7 @@ def conferir_externo(url: str, timeout: float, tentativas: int):
                 if erro.code in (401, 403, 405, 429) and metodo == "HEAD":
                     continue
                 break
-            except Exception as erro:  # rede, TLS, codificação: aviso honesto
+            except (OSError, ValueError, http.client.HTTPException) as erro:
                 ultimo = f"{type(erro).__name__}: {erro} na tentativa {numero}"
                 break
         if numero < tentativas:
