@@ -268,6 +268,27 @@ def record_order_intent(
             (client_order_id, symbol, mode, side, cycle_key, quantity, price, now, now),
         )
         conn.commit()
+    except sqlite3.IntegrityError:
+        # Corrida de uso único (ESP-11, 29/12/2026): outro registro do
+        # mesmo client_order_id venceu a inserção entre a conferência e
+        # o INSERT. A restrição única da chave primária é a trava; quem
+        # perdeu relê a intenção vencedora e a devolve, sem duplicar a
+        # ordem e sem transformar a repetição em erro.
+        conn.rollback()
+        vencedora = get_order_intent(conn, client_order_id)
+        if vencedora is None:
+            raise PositionStoreError(
+                "Intenção de ordem colidiu e sumiu na releitura."
+            ) from None
+        if (
+            vencedora["symbol"] != symbol
+            or vencedora["mode"] != mode
+            or vencedora["side"] != side
+        ):
+            raise PositionStoreError(
+                "client_order_id já registrado para outro par/modo/lado."
+            ) from None
+        return vencedora
     except sqlite3.Error as exc:
         raise PositionStoreError(f"Falha ao registrar intenção de ordem: {exc}") from exc
     intent = get_order_intent(conn, client_order_id)

@@ -60,3 +60,48 @@ Veredito ESP-01: PASSA nesta passada, amarrado ao HEAD base `ac75d8430537294c5f4
 ## ESP-01 Produto: passada de 29/12/2026
 
 Veredito ESP-01: PASSA nesta passada, amarrado ao HEAD base `1c07f57e66d998b246c1a0566e6f0c0b705d65d0` relido no remoto antes da edição e ao commit filho direto desta passada, que contém este registro; o HEAD final publicado e o CI são conferidos no relatório do grupo A da passada de 29/12/2026 às 06:15. Aplicado em `docs/PRODUTO.md`, preservando tudo o que existia, as duas práticas que completam as nove do catálogo ESP-01 neste repo: teste de porta falsa com candidata específica do produto, ponto de entrada honesto, hipótese e limiar de decisão definidos antes da exposição, registro do resultado declarado como não executado até a janela rodar e retirada do artefato ao fim da janela; e sensibilidade de preço de Van Westendorp com conceito precificado e unidade de cobrança declarados antes da coleta, quatro perguntas abertas, respostas fora da ordem crescente contadas e tratadas por critério declarado, curvas acumuladas e faixa aceitável entre o ponto de barateza marginal e o ponto de encarecimento marginal, com ponto de indiferença e ponto ótimo só como referência de percepção e decisão final cruzada com custo, margem e teste real de compra. Nenhum número, usuário, métrica, amostra ou preço inventado como fato; hipótese e estimativa registradas como tais. Vereditos existentes das demais disciplinas preservados sem alteração.
+
+## ESP-08 a ESP-14, passada de 29/12/2026 (A190 e A192)
+
+Base relida antes da edição: `ceda7bc89a62300eec2286d810ca8d3c4c803a0e`. O produto é o bot BTC/USDT com
+ciclo de 60 segundos; nada nesta passada altera comportamento de
+negociação, só trava a repetição e registra critério.
+
+- ESP-08 desktop: N/A. Não há Electron, dependência ou empacotamento
+  de desktop no repo, buscado em código e manifestos; logo não há
+  recurso experimental, Blink nem ponte de preload para desligar ou
+  estreitar.
+- ESP-09 IoT: N/A. Sem firmware nem dispositivo; resiliência a queda
+  de energia aqui é a posição persistida, já tratada no desenho, e não
+  há senha de dispositivo nem interface de rede de aparelho.
+- ESP-10 cloud e SRE: PASSA. Capacidade do ciclo registrada em
+  docs/SLO.md com os números do desenho, um par, 60 segundos, janela
+  de 90 candles, margem e perda de instância; sem Kubernetes, o
+  orçamento de interrupção de pods é N/A por superfície inexistente.
+- ESP-11 ofensiva: PASSA. A corrida no limite de uso único foi
+  provada com 12 registros paralelos sincronizados da mesma intenção
+  de ordem, sobre linha de base sequencial, em
+  tests/test_esp08_14_2026_12_29.py. A prova expôs a colisão entre
+  conferência e inserção e a correção entrou na mesma passada em
+  position_store.py: quem perde a inserção relê a intenção vencedora
+  sob a restrição única da chave primária. Poluição de parâmetro HTTP
+  é N/A, porque o bot não expõe servidor HTTP nem lê parâmetro de
+  consulta, corpo ou cookie.
+- ESP-12 defensiva e AppSec: PASSA pela integridade da versão
+  publicada, SSDF PS.2. A release por tag publica o SBOM SPDX com
+  atestação de proveniência; quem baixa confere com
+  `gh attestation verify sbom.spdx.json --repo ManoelVictorD/meu-bot-de-trading`
+  antes de confiar no artefato, e a revisão do processo é a leitura
+  do workflow de release a cada mudança nele. Autorização em nível de
+  objeto com duas contas é N/A: não há contas nem objetos de
+  terceiros, só a conta única do operador na exchange.
+- ESP-13 privacidade e LGPD: PASSA. Retenção por finalidade da
+  posição e da intenção, eliminação pelo operador e análise de
+  impacto fundamentada no fluxo real estão no PRIVACY.md, com prazo e
+  término nomeados, artigos 15 e 16, e a conclusão de ausência de
+  alto risco dos artigos 5, XVII, e 38.
+- ESP-14 QA: PASSA. Caso de uso do ciclo com fluxo principal de
+  compra e alvo, alternativo de venda e espera e exceção de stop e
+  preço corrompido, mais adivinhação de erro sobre previsão infinita,
+  fronteiras do stop e identidade do ciclo, no mesmo arquivo de teste
+  novo.

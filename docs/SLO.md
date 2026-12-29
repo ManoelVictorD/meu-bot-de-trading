@@ -7,3 +7,16 @@
 - **Recuperação:** rollback pela release anterior (docs/ROLLBACK.md);
   dado local do usuário não é tocado pela recuperação.
 - **Revisão:** SLO e orçamento revistos a cada rotação de especialistas.
+
+## Capacidade do ciclo (29/12/2026)
+
+Demanda medida pelo desenho, sem adivinhar: um par, BTC/USDT, um ciclo
+a cada 60 segundos no padrão, janela de 90 candles por previsão e uma
+posição por par e modo na tabela de posições. A margem é o próprio
+ciclo: se a consulta à exchange atrasar, o ciclo seguinte não empilha
+ordem, porque a intenção do ciclo anterior é relida antes de qualquer
+envio novo. Perda da instância não perde a posição, que está no SQLite
+com WAL e sincronização completa. Não há Kubernetes nem carga
+replicada neste repo, logo não há orçamento de interrupção de pods a
+declarar; o gatilho de revisão é mudar o intervalo do ciclo, operar
+mais de um par ou rodar mais de uma instância sobre a mesma conta.
