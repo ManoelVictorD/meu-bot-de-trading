@@ -28,11 +28,11 @@ def TestOneInput(data: bytes) -> None:
         try:
             exchange_timestamp_to_ms(value)
         except ValueError:
-            pass
+            pass  # timestamp fora da faixa: recusa esperada do fuzz
     try:
         from_epoch_ms(n)
     except ValueError:
-        pass
+        pass  # ISO impossivel para o inteiro sorteado: recusa esperada  # epoch fora da faixa: recusa esperada do fuzz
     try:
         format_utc_iso(n)
     except ValueError:

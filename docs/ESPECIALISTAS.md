@@ -105,3 +105,24 @@ negociação, só trava a repetição e registra critério.
   preço corrompido, mais adivinhação de erro sobre previsão infinita,
   fronteiras do stop e identidade do ciclo, no mesmo arquivo de teste
   novo.
+
+## ESP-15 a ESP-21 (2026-12-30)
+
+Bot que pode mover dinheiro nao tem pagina de conteudo: a varredura de
+img, picture, fundo raster e new Image nao achou imagem servida a
+visitante, entao ESP-15 fica N/A nomeado. ESP-16 tambem e N/A pelo
+mesmo motivo, nao existe aba nem vista de navegador para titular. Na
+ESP-17, o preco ilegivel em position_store, as recusas do fuzz de
+timestamp e o arquivo pulado no check-links ganharam motivo escrito no
+lugar, sem captura vazia restante. O .env.example foi completado com o
+experimento do MLflow e a raiz da QA, e o .gitignore passou a cobrir
+variantes do .env preservando o exemplo (ESP-18). A revisao de
+dependencia ja rodava so em pull_request, com fail-on-severity high e
+action por SHA completo, conferida sem mudanca (ESP-19). ESP-20 esta
+no SLO, amarrado a ordem duplicada e posicao divergente. ESP-21 foi
+aplicado de verdade: validar_esquema_features exige close, atr e
+ema_20 numericos e finitos no treino e no servico, validar_previsao
+recusa resposta fora do formato um por um finito antes de virar preco
+alvo, e tests/test_esp21_esquema_2026_12_30.py cobre o caminho valido
+e os desvios de coluna, NaN, infinito, texto, janela curta e previsao
+quebrada.

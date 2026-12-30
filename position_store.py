@@ -378,7 +378,7 @@ def _fill_price(order: dict[str, Any], fallback: float) -> float:
             try:
                 parsed = float(value)
             except (TypeError, ValueError):
-                continue
+                continue  # preco ilegivel nesta chave: tenta a proxima, sem inventar valor
             if math.isfinite(parsed) and parsed > 0:
                 return parsed
     return fallback

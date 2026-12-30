@@ -137,7 +137,7 @@ def ids_renderizados(raiz: Path, cache: dict) -> set:
                         encoding="utf-8", errors="ignore"
                     )
                 except OSError:
-                    continue
+                    continue  # arquivo ilegivel pulado na coleta de ids, declarado aqui
                 achados |= {a.lower() for a in RE_ID.findall(texto)}
                 achados |= {
                     a.lower()

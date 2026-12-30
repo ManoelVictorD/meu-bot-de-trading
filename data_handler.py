@@ -42,6 +42,34 @@ FEATURE_COLUMNS = ["close", "atr", "ema_20"]
 N_FEATURES = len(FEATURE_COLUMNS)
 
 
+def validar_esquema_features(df: pd.DataFrame, minimo_linhas: int) -> None:
+    """Esquema dos dados de treino e de servico (ESP-21, 2026-12-30).
+
+    Exige as tres colunas do modelo, na leitura numerica e finita, com
+    linhas bastantes para a janela. Candle com NaN, infinito ou texto
+    nunca vira janela silenciosa: levanta ValueError nomeado, porque
+    previsao sobre dado quebrado pode virar ordem com dinheiro real.
+    """
+    faltando = [c for c in FEATURE_COLUMNS if c not in df.columns]
+    if faltando:
+        raise ValueError(f"Esquema de features sem as colunas {faltando}.")
+    if len(df) < minimo_linhas:
+        raise ValueError(
+            f"Esquema de features com {len(df)} linhas, minimo {minimo_linhas}."
+        )
+    valores = df[FEATURE_COLUMNS].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(valores).all():
+        raise ValueError("Esquema de features com valor nao numerico ou nao finito.")
+
+
+def validar_previsao(predicao) -> float:
+    """Valida a resposta do modelo servido: um unico numero finito."""
+    arr = np.asarray(predicao, dtype=float)
+    if arr.shape != (1, 1) or not np.isfinite(arr).all():
+        raise ValueError(f"Previsao fora do esquema (1, 1) finito: shape {arr.shape}.")
+    return float(arr[0, 0])
+
+
 def _public_exchange() -> ccxt.binance:
     """Cliente público (sem chaves) apenas para dados de mercado."""
     # Timeout explícito de 10 s (camada adicional 2026-12-06 — igual
@@ -141,14 +169,7 @@ def prepare_input_data(
     mudaria a distribuição vista pelo modelo (train/serve skew).
     Levanta ValueError se houver linhas insuficientes ou colunas ausentes.
     """
-    missing = [col for col in FEATURE_COLUMNS if col not in df.columns]
-    if missing:
-        raise ValueError(f"Colunas ausentes no DataFrame: {missing}.")
-    if len(df) < lookback:
-        raise ValueError(
-            f"DataFrame com {len(df)} linhas, mas lookback={lookback} exige "
-            f"pelo menos {lookback} linhas."
-        )
+    validar_esquema_features(df.tail(lookback), lookback)
     window = df[FEATURE_COLUMNS].tail(lookback).values
     scaler = MinMaxScaler()
     scaled_window = scaler.fit_transform(window)
@@ -178,6 +199,7 @@ def build_training_dataset(
     y: preço de fechamento ``horizon`` candle(s) à frente (valor bruto,
     sem escala — o scaler é aplicado pelo chamador, ver ``train.py``).
     """
+    validar_esquema_features(df, lookback + horizon)
     values = df[FEATURE_COLUMNS].values
     closes = df["close"].values
     x_windows: list[np.ndarray] = []

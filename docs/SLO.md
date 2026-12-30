@@ -20,3 +20,14 @@ com WAL e sincronização completa. Não há Kubernetes nem carga
 replicada neste repo, logo não há orçamento de interrupção de pods a
 declarar; o gatilho de revisão é mudar o intervalo do ciclo, operar
 mais de um par ou rodar mais de uma instância sobre a mesma conta.
+
+## Quando chamar uma pessoa (ESP-20, 2026-12-30)
+
+Chame uma pessoa quando tres coisas aparecerem juntas: urgencia de
+minutos, porque ordem real pode sair no proximo ciclo; acao possivel
+de quem recebe, como pausar o bot, conferir a posicao na exchange ou
+revogar a chave; e impacto visivel, por exemplo posicao no SQLite
+divergindo da exchange, ordem duplicada pelo mesmo ciclo ou previsao
+fora do esquema recusada em sequencia. Falha isolada de rede que o
+proximo ciclo absorve, sem posicao aberta divergente, fica em log e
+metrica, sem acordar ninguem.

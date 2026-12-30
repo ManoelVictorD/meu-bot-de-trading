@@ -43,6 +43,7 @@ from data_handler import (
     inverse_transform_price,
     ohlcv_to_dataframe,
     prepare_input_data,
+    validar_previsao,
 )
 from exchange_connector import (
     cancel_order,
@@ -406,7 +407,7 @@ def run() -> None:
 
             # 2. Previsão --------------------------------------------------
             pred_scaled = model.predict(x_input, verbose=0)
-            target_price = inverse_transform_price(scaler, float(pred_scaled[0, 0]))
+            target_price = inverse_transform_price(scaler, validar_previsao(pred_scaled))
 
             # 3. Sinal -----------------------------------------------------
             signal_value = get_signal(target_price, current_price, ema_recent)
