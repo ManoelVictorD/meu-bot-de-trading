@@ -146,3 +146,45 @@ Quatro perguntas abertas, nesta ordem, sem valor sugerido na pergunta:
 - Leitura: curvas acumuladas das quatro respostas sobre a mesma escala de preço; faixa aceitável entre o ponto de barateza marginal e o ponto de encarecimento marginal; ponto de indiferença e ponto ótimo lidos só como referência de percepção, nunca como demanda provada.
 - Decisão final cruzada com custo de manter o conceito, margem necessária e teste real de compra antes de qualquer preço virar oferta; percepção de preço sozinha não autoriza cobrar.
 - Registro do resultado: conceito, unidade, perfil, tamanho da amostra, respostas inválidas, curvas, os quatro pontos e a decisão tomada anotados nesta seção quando a coleta rodar; sem coleta feita até 29/12/2026, nenhuma faixa é afirmada.
+
+## ESP-01 Produto: análise conjunta, MoSCoW, RICE, OKR e mapeamento de histórias (passada de 02/01/2027)
+
+### Análise conjunta de escolha
+
+Desenho de análise conjunta (conjoint analysis) deste produto, com atributos e níveis para a escolha do operador pessoa física do bot BTC/USDT: modo de operação acompanhado (só simulado, simulado e testnet, simulado, testnet e dinheiro real com a própria chave), relatório entregue (registro de ordens simuladas, relatório de risco com stop loss e take profit, risco e registro de versões do modelo com treino assistido), trava de segurança (DRY_RUN ligado por padrão, DRY_RUN e testnet separados por decisão registrada), preço por instância e por mês (três faixas em reais, sem garantia de retorno em nenhuma). Cada tarefa apresenta três pacotes de suporte e a opção de rodar o bot sem acompanhamento, que é o padrão de quem só quer o sinal. A escolha separa o valor do relatório de risco do valor do treino assistido, e em que faixa o operador prefere o risco sozinho. Desenho declarado sem coleta, com a fronteira de nunca prometer retorno escrita antes de qualquer pergunta. Fonte do método: Green e Srinivasan, Conjoint Analysis in Consumer Research. Nenhum número de preferência é afirmado antes da coleta: atributo, nível e tarefa ficam declarados para a utilidade parcial nascer da escolha, e não de opinião sobre item solto.
+
+### Priorização MoSCoW por prazo fixo
+
+Prazo fixo que manda nesta priorização: ciclo de treino e avaliação do modelo LSTM em modo simulado e testnet, antes de qualquer decisão de dinheiro real com a própria chave. Fonte do método: Clegg e Barker, MoSCoW prioritisation do método DSDM. Com data que não anda, a pergunta deixa de ser o que é bom e passa a ser o que precisa existir quando o prazo chegar.
+
+Must have, sem o que o prazo chega e o produto falha: DRY_RUN simulando sem enviar ordem, BINANCE_TESTNET separando ensaio de dinheiro real e métricas locais desligáveis, com teste nos dois estados de cada trava.
+Should have, importante e esperado, mas o prazo não quebra sem ele: relatório de risco com stop loss e take profit por operação simulada e registro de versões do modelo treinado.
+Could have, entra se sobrar fôlego depois do Must e do Should provados: treino assistido com comparação entre versões do modelo no mesmo período simulado.
+Won't have neste ciclo, fora por decisão registrada e não por esquecimento: ordem com dinheiro real pela mão do suporte, promessa de retorno e chave do operador guardada fora da máquina dele, porque acompanhar o bot não é operar por ninguém.
+
+### Pontuação RICE
+
+Pontuação RICE das iniciativas reais deste produto, na fórmula Reach vezes Impact vezes Confidence dividido por Effort. Reach é alcance estimado por trimestre, Impact segue a escala de 0,25 a 3, Confidence é percentual de confiança na estimativa e Effort é semanas-pessoa. Todos os números são estimativa de planejamento declarada para ordenar o trabalho, nunca métrica de usuário coletada, porque nenhuma telemetria de uso existe hoje neste produto. Fonte do método: Intercom, RICE scoring model.
+
+| Iniciativa | Reach | Impact | Confidence | Effort | RICE | Leitura |
+|---|---|---|---|---|---|---|
+| trava de perda máxima do dia no modo simulado e no testnet | 450 | 3 | 90% | 1 | 1215 | limite de perda do dia é a trava que falta quando o mercado vira |
+| relatório de risco por operação simulada com stop e alvo marcados | 500 | 3 | 80% | 2 | 600 | operador sem relatório de risco confunde sorte de semana com estratégia |
+| registro de decisão de sair do simulado para o testnet | 350 | 1 | 90% | 1 | 315 | decisão registrada separa ensaio de impulso |
+| comparação de versões do modelo no mesmo período simulado | 400 | 2 | 70% | 2 | 280 | trocar o modelo sem comparar no mesmo período é trocar no escuro |
+| painel de métricas locais com leitura por semana | 600 | 1 | 80% | 2 | 240 | métrica semanal ajuda quem já tem relatório de risco, não quem não tem |
+
+Ordenação resultante: 1º trava de perda máxima do dia no modo simulado e no testnet (1215); 2º relatório de risco por operação simulada com stop e alvo marcados (600); 3º registro de decisão de sair do simulado para o testnet (315); 4º comparação de versões do modelo no mesmo período simulado (280); 5º painel de métricas locais com leitura por semana (240). Limiar de corte deste ciclo: RICE de pelo menos 298; acima dele a iniciativa entra na fila do ciclo, abaixo espera a próxima rodada de pontuação, sem entrar por entusiasmo informal. Recalcular qualquer número pede registro nesta seção com motivo, para a ordenação não mudar em silêncio.
+
+### OKR do ciclo
+
+Objetivo: Operador entendendo o risco do próprio bot em simulado e testnet antes de pensar em dinheiro real, sem promessa de retorno em nenhuma tela.
+Resultados-chave: (1) linha de base hoje, DRY_RUN, testnet e métricas locais entregues, sem relatório de risco por operação simulada; meta, relatório com stop loss e take profit entregue e coberto por teste. (2) linha de base hoje, nenhuma contagem publicada de cenários de trava conferidos; meta, contagem publicada e 100% das travas testadas nos dois estados, simulado e testnet nunca misturados. (3) linha de base hoje, zero iniciativas acima do corte RICE entregues; meta, as três primeiras da ordenação entregues com CI verde e zero garantia de retorno no produto.
+Nenhum KR promete lucro, acerto de previsão ou operador ganhando: sem coleta, mede-se trava provada e risco mostrado. Fonte do método: Doerr, Measure What Matters, sobre objetivos e resultados-chave.
+
+### Mapeamento de histórias do usuário
+
+Mapa de histórias (story mapping) deste produto, lido da esquerda para a direita na ordem em que a pessoa vive a tarefa. Espinha dorsal, as atividades em sequência: treinar o modelo e registrar a versão, rodar em simulado com DRY_RUN, ler o relatório de risco das operações, ensaiar no testnet e só então decidir, com registro, se um dia usa a própria chave. Fonte do método: Patton, User Story Mapping.
+
+Esqueleto andante, a primeira fatia horizontal que atravessa a espinha inteira e já entrega valor de ponta a ponta: ciclo simulado completo com trava de não enviar ordem e métricas locais, porque é o menor caminho que já mostra o comportamento do bot sem risco.
+Fatias seguintes, em ordem de liberação e sempre cortando a espinha inteira em vez de aprofundar um ponto só: a fatia seguinte soma relatório de risco por operação e comparação de versões do modelo; depois entra o registro de decisão para o testnet, que depende do relatório já existir. História nova entra no mapa na atividade certa antes de entrar na fila, para nenhuma funcionalidade nascer fora da jornada de quem usa.
